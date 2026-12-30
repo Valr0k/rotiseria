@@ -28,3 +28,5 @@ Se puede mirar, ordenar y agregar columnas. No cambiar los títulos de la fila 1
 Al actualizar el script, las planillas ya creadas se completan solas con las columnas nuevas.
 
 Letras: Lilita One, Oswald y Figtree (licencia SIL Open Font License).
+
+Dibujos de comida: 28 son de Fluent Emoji (Microsoft, licencia MIT, ver `comida/LICENCIA-fluentui-emoji.txt`) y el resto son propios.

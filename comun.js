@@ -50,14 +50,15 @@ function aplicarMarca(c) {
   }
   const m = $('meta[name=theme-color]'); if (m) m.content = getComputedStyle(r).getPropertyValue(e === 'parrilla' ? '--lado' : '--marca').trim();
 }
-// Dibujo para los platos sin foto: el elegido o uno según el nombre
-const DIBUJOS = [['empanada', '🥟'], ['pizza|fugazz|muzza', '🍕'], ['hamburg', '🍔'], ['pancho', '🌭'], ['sandw|sanguch|lomito|chori', '🥪'], ['pollo|pata|muslo|pechuga|suprema|alita', '🍗'], ['papas|pure', '🍟'], ['tortilla|omelet|revuelto|huevo', '🍳'], ['tarta|quiche|pastel', '🥧'], ['ensalada|verdura', '🥗'], ['fideo|tallar|ñoqui|noqui|raviol|canelon|pasta|lasa', '🍝'], ['arroz|paella|risot', '🍚'], ['guiso|locro|lenteja|sopa|estofado|puchero', '🍲'], ['pescado|merluza|rabas|filet', '🐟'], ['asado|carne|bife|vacio|milanesa|matambre|costilla|cerdo|bondiola', '🥩'], ['gaseosa|coca|sprite|jugo|bebida', '🥤'], ['agua|soda', '💧'], ['cerveza', '🍺'], ['vino', '🍷'], ['flan|postre|budin|torta', '🍮'], ['helado', '🍨'], ['pan', '🥖']];
+// Dibujo para los platos sin foto: el elegido o uno según el nombre. Archivos en /comida
+const DIBUJOS = [['empanada', 'empanada'], ['pizza|fugazz|muzza', 'pizza'], ['hamburg', 'hambur'], ['pancho|chori', 'pancho'], ['sandw|sanguch|lomito|tostado', 'sandwich'], ['wrap|burrito', 'wrap'], ['pollo', 'pollo'], ['pata|muslo|alita', 'pata'], ['pechuga|suprema|pollo al verdeo', 'medpollo'], ['suprema.*napolitana|milanesa.*napolitana|matambre a la pizza', 'milanapo'], ['milanesa|mila', 'mila'], ['papas al horno|papas noisette', 'papa'], ['papas', 'papas'], ['pure', 'pure'], ['ensalada rusa', 'rusa'], ['ensalada de frutas', 'frutas'], ['ensalada', 'ensalada'], ['verdura|zapallito|calabaza|berenjena', 'verdura'], ['tortilla|omelet', 'tortilla'], ['revuelto|huevo', 'huevo'], ['tarta|quiche', 'tarta'], ['pastel', 'pastel'], ['noqui|raviol|sorrentin', 'noquis'], ['canelon', 'canelon'], ['lasa', 'lasagna'], ['fideo|tallar|pasta|spag', 'fideos'], ['arroz con pollo|wok|paella|risot', 'wok'], ['arroz', 'arroz'], ['guiso|locro|lenteja|sopa|estofado|puchero|cazuela', 'guiso'], ['pescado|merluza|filet', 'pescado'], ['rabas|langostino|camaron', 'rabas'], ['albondiga', 'albondig'], ['matambre', 'matambre'], ['asado|costilla|costillita|parrillada|tira', 'asado'], ['carne|bife|vacio|cerdo|bondiola|entrana', 'bife'], ['panceta', 'panceta'], ['queso|picada', 'queso'], ['gaseosa|coca|sprite|fanta|pepsi', 'gaseosa'], ['agua|soda', 'agua'], ['jugo', 'jugo'], ['bebida', 'vaso'], ['cerveza', 'cerveza'], ['vino', 'vino'], ['flan|postre|budin', 'flan'], ['torta', 'torta'], ['helado', 'helado'], ['pan', 'pan']];
 const llano = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function dibujo(p) { // gana la palabra que aparece primero: «Pollo con papas» es pollo
-  if (p.dibujo) return p.dibujo; let mejor = '🍽️', donde = 1e9;
-  DIBUJOS.forEach(d => { const k = llano(p.nombre).search(new RegExp('\\b(' + d[0] + ')')); if (k >= 0 && k < donde) { donde = k; mejor = d[1]; } }); return mejor;
+function dibujo(p) { // gana lo que aparece primero en el nombre y, si empatan, lo más específico
+  if (/^[a-z]{3,8}$/.test(p.dibujo || '')) return p.dibujo; let mejor = 'plato', donde = 1e9, largo = 0; const n = llano(p.nombre);
+  DIBUJOS.forEach(d => { const m = n.match(new RegExp('\\b(' + d[0] + ')')); if (m && (m.index < donde || (m.index === donde && m[0].length > largo))) { donde = m.index; largo = m[0].length; mejor = d[1]; } }); return mejor;
 }
-const imagen = (p, clase = '') => p.foto ? `<img class="${clase}" data-foto="${p.foto}" alt="">` : `<span class="dib ${clase}" aria-hidden="true">${esc(dibujo(p))}</span>`;
+const dib = (k, clase = '') => `<span class="dib ${clase}" aria-hidden="true"><img src="comida/${esc(k)}.png" alt="" loading="lazy"></span>`;
+const imagen = (p, clase = '') => p.foto ? `<img class="${clase}" data-foto="${p.foto}" alt="">` : dib(dibujo(p), clase);
 const fotosMem = {};
 async function ponerFotos(negocio, raiz = document) {
   const imgs = $$('img[data-foto]:not([src])', raiz), poner = () => imgs.forEach(i => { const f = fotosMem[i.dataset.foto]; if (f) { i.src = f; i.classList.add('lista'); } });

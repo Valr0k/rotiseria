@@ -350,7 +350,7 @@ function leer_(p, s) {
   var saldos = {};
   tabla_(ss, 'Movimientos').forEach(function (m) { saldos[m.clienteId] = redondo_((saldos[m.clienteId] || 0) + (m.tipo === 'fiado' ? m.monto : -m.monto)); });
   var r = {
-    servidor: 2, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
+    servidor: 3, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
     categorias: porOrden_(tabla_(ss, 'Categorias')), platos: porOrden_(tabla_(ss, 'Platos')), insumos: tabla_(ss, 'Insumos'), presentaciones: tabla_(ss, 'Presentaciones'), zonas: tabla_(ss, 'Zonas'),
     clientes: tabla_(ss, 'Clientes').map(function (x) { x.saldo = saldos[x.id] || 0; return x; }),
     pedidos: pedidos.filter(function (x) { return x.fecha >= limite || (x.estado !== 'entregado' && x.estado !== 'cancelado') || (!x.pagado && x.estado !== 'cancelado'); }).map(paraPantalla_)
@@ -450,6 +450,15 @@ function cargaRapida_(p, s) {
   var ss = planilla_(s.negocio), cats = tabla_(ss, 'Categorias'), platos = tabla_(ss, 'Platos'), lista = Array.isArray(p.platos) ? p.platos : [];
   if (!lista.length) throw error_('No hay platos para cargar.');
   if (lista.length > 300) throw error_('Cargá hasta 300 platos por vez.');
+  var insumos = tabla_(ss, 'Insumos'), insNuevos = [];
+  function lleva(l) { // [{ n: nombre, u: unidad, c: cantidad }]: crea el insumo si no existe
+    return JSON.stringify((Array.isArray(l) ? l : []).slice(0, 10).map(function (r) {
+      var n = texto_(r.n, 60), c = Math.round(numero_(r.c) * 1000) / 1000; if (!n || !(c > 0)) return null;
+      var o = insumos.filter(function (x) { return clave_(x.nombre) === clave_(n); })[0];
+      if (!o) { o = { id: nuevoId_(), nombre: n, unidad: texto_(r.u, 20) || 'unidad', stock: 0, minimo: 0 }; insumos.push(o); insNuevos.push(o); }
+      return { i: o.id, c: c };
+    }).filter(Boolean));
+  }
   var catNuevas = [], nuevos = [], cambios = {}, cambiados = 0, orden = platos.reduce(function (m, x) { return Math.max(m, x.orden); }, 0), ordenCat = cats.reduce(function (m, x) { return Math.max(m, x.orden); }, 0);
   lista.forEach(function (x) {
     var nombre = texto_(x.nombre, 80), precio = redondo_(numero_(x.precio)), media = redondo_(numero_(x.media)), cn = texto_(x.categoria, 60) || 'Otros', k = clave_(nombre);
@@ -459,9 +468,9 @@ function cargaRapida_(p, s) {
     if (nuevos.some(function (y) { return clave_(y.nombre) === k && y.categoria === cat.id; })) return;
     var ya = platos.filter(function (y) { return clave_(y.nombre) === k && y.categoria === cat.id; })[0] || platos.filter(function (y) { return clave_(y.nombre) === k; })[0];
     if (ya) { var c = { precio: precio }; if (media) c.media = media; if (ya.promo >= precio) c.promo = 0; cambios[ya.id] = c; cambiados++; }
-    else nuevos.push({ id: nuevoId_(), categoria: cat.id, nombre: nombre, descripcion: texto_(x.descripcion, 300), modo: MODOS.indexOf(x.modo) >= 0 ? x.modo : 'unidad', precio: precio, media: media, orden: ++orden, receta: '[]' });
+    else nuevos.push({ id: nuevoId_(), categoria: cat.id, nombre: nombre, descripcion: texto_(x.descripcion, 300), modo: MODOS.indexOf(x.modo) >= 0 ? x.modo : 'unidad', precio: precio, media: media, orden: ++orden, dibujo: texto_(x.dibujo, 8), receta: lleva(x.lleva) });
   });
-  agregar_(ss, 'Categorias', catNuevas); agregar_(ss, 'Platos', nuevos);
+  agregar_(ss, 'Insumos', insNuevos); agregar_(ss, 'Categorias', catNuevas); agregar_(ss, 'Platos', nuevos);
   if (cambiados) cambiar_(ss, 'Platos', cambios, ['precio', 'media', 'promo']);
   return { nuevos: nuevos.length, cambiados: cambiados, categorias: catNuevas.length };
 }
