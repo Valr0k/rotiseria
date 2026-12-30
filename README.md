@@ -5,6 +5,7 @@ App para administrar rotiserías, con menú público. Un solo servidor para todo
 - `/?n=codigo`: panel del negocio (dueño y empleados)
 - `/menu.html?n=codigo`: menú para pedir por la web
 - `/menu.html?n=codigo&carta=1`: carta para escanear en el local
+- `/tele.html?n=codigo`: pantalla para la tele del local (acostada o parada)
 - `/admin.html`: alta de negocios (solo el administrador)
 - Demo: agregar `?demo=1` (dueño `demo1234`, empleada `Lucía` / `lucia1234`)
 
@@ -24,3 +25,6 @@ Si cambia `Codigo.txt`: Implementar › Gestionar implementaciones › editar �
 
 Se puede mirar, ordenar y agregar columnas. No cambiar los títulos de la fila 1 ni la columna `id`. Un cambio hecho a mano tarda hasta 5 minutos en verse.
 
+Al actualizar el script, las planillas ya creadas se completan solas con las columnas nuevas.
+
+Letras: Lilita One, Oswald y Figtree (licencia SIL Open Font License).

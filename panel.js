@@ -10,9 +10,13 @@ const hora = f => String(f).slice(11, 16), fecha = f => f ? String(f).slice(8, 1
 const hoy = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
 const receta = p => { try { return JSON.parse(p.receta || '[]'); } catch (e) { return []; } };
 const sinStock = p => cfg('agotarSinStock') === 'si' && receta(p).some(r => { const i = de('insumos', r.i); return i && i.stock + 1e-9 < r.c * (p.media ? .5 : p.modo === 'kg' ? .25 : 1); });
+const alcanza = p => { const r = receta(p).filter(x => de('insumos', x.i)); return r.length ? Math.max(0, Math.min(...r.map(x => Math.floor(de('insumos', x.i).stock / x.c + 1e-6)))) : null; };
+const txtAlcanza = p => { const n = alcanza(p); return n === null ? '' : `<span class="alcanza ${n < 4 ? 'poco' : ''}">Alcanza para ${num(n)}${p.modo === 'kg' ? ' kg' : ''}</span>`; };
+const pocos = () => D.insumos.filter(i => i.stock <= i.minimo);
+const urlTele = () => baseUrl() + 'tele.html?n=' + NEG + (PARAM.get('demo') ? '&demo=1' : '');
 const ESTADO = { nuevo: 'Nuevo', preparando: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado', cancelado: 'Cancelado' };
 const TIPO = { mostrador: 'Mostrador', retiro: 'Retira', envio: 'Envío' };
-const VISTAS = [['pedidos', 'Pedidos'], ['vender', 'Vender'], ['menu', 'Menú y precios', 'Menú'], ['caja', 'Caja'], ['insumos', 'Insumos'], ['clientes', 'Clientes'], ['ventas', 'Ventas', '', 1], ['zonas', 'Envíos', '', 1], ['qr', 'Carta y QR'], ['ajustes', 'Ajustes']];
+const VISTAS = [['pedidos', 'Pedidos'], ['vender', 'Vender'], ['menu', 'Menú y precios', 'Menú'], ['caja', 'Caja'], ['insumos', 'Stock'], ['clientes', 'Clientes'], ['ventas', 'Ventas', '', 1], ['zonas', 'Envíos', '', 1], ['qr', 'Tele, carta y QR'], ['ajustes', 'Ajustes']];
 const baseUrl = () => location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const urlMenu = carta => baseUrl() + 'menu.html?n=' + NEG + (carta ? '&carta=1' : '') + (PARAM.get('demo') ? '&demo=1' : '');
 const api = (accion, d) => llamar(accion, { pase: sesion?.pase, ...d });
@@ -33,7 +37,7 @@ async function leer(forzar) {
   if (leyendo && !forzar) return leyendo; const mio = sesion?.pase;
   leyendo = (async () => {
     const r = await api('leer', { version: forzar ? '' : D?.version }); if (r.igual || sesion?.pase !== mio) return;
-    D = r; aplicarMarca(cfg('color')); document.title = cfg('nombre');
+    D = r; aplicarMarca(D.config); document.title = cfg('nombre');
     const nuevos = D.pedidos.filter(p => p.estado === 'nuevo').map(p => p.id); if (sonados && nuevos.some(i => !sonados.includes(i))) { sonar(); avisar('Entró un pedido por la web'); } sonados = nuevos;
     const escribe = document.activeElement?.closest('main') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (forzar || (!$('dialog') && !escribe)) pintar(); else if ($('.panel')) menuLado();
@@ -47,7 +51,7 @@ const hacer = (boton, accion, datos, dicho) => ocupado(boton, async () => { cons
 /* ---------- Estructura ---------- */
 const visibles = () => VISTAS.filter(v => !v[3] || dueno());
 function menuLado() {
-  const n = D.pedidos.filter(p => p.estado === 'nuevo').length, g = v => v === 'pedidos' && n ? `<span class="globo">${n}</span>` : '';
+  const n = D.pedidos.filter(p => p.estado === 'nuevo').length, p = pocos().length, g = v => v === 'pedidos' && n ? `<span class="globo">${n}</span>` : v === 'insumos' && p ? `<span class="globo" title="Queda poco">${p}</span>` : '';
   $('.lado').innerHTML = `<h2>${esc(cfg('nombre'))}</h2>` + visibles().map(v => `<button data-vista="${v[0]}" class="${vista === v[0] ? 'si' : ''}" ${vista === v[0] ? 'aria-current="page"' : ''}>${v[1]}${g(v[0])}</button>`).join('') + '<button data-h="salir" style="margin-top:auto">Salir</button>';
   const abajo = visibles().slice(0, 4), otra = !abajo.some(v => v[0] === vista);
   $('.abajo').innerHTML = abajo.map(v => `<button data-vista="${v[0]}" class="${vista === v[0] ? 'si' : ''}">${v[2] || v[1]}${g(v[0])}</button>`).join('') + `<button data-h="mas" class="${otra ? 'si' : ''}">Más</button>`;
@@ -55,7 +59,7 @@ function menuLado() {
 }
 function pintar() {
   if (!$('.panel')) $('#app').innerHTML = `${ES_DEMO ? '<div class="cinta-demo">Demostración: los datos quedan solo en este navegador</div>' : ''}<div class="panel"><nav class="lado" aria-label="Secciones"></nav><main></main></div><nav class="abajo" aria-label="Secciones"></nav>`;
-  menuLado(); const y = scrollY; $('main').className = ''; $('main').innerHTML = PANTALLAS[vista](); ponerFotos(NEG); scrollTo({ top: y, behavior: 'instant' });
+  menuLado(); const y = scrollY; $('main').className = ''; $('main').innerHTML = (D.servidor ? '' : '<p class="recado" style="margin-bottom:1rem;border-radius:8px">Falta actualizar el script de Google. Hasta entonces, la carga rápida, las compras y los estilos no se guardan.</p>') + PANTALLAS[vista](); ponerFotos(NEG); scrollTo({ top: y, behavior: 'instant' });
 }
 const titulo = (t, b = '') => `<div class="titulo"><h1>${t}</h1><div class="fila">${b}</div></div>`;
 const boton = (h, t, clase = '', extra = '') => `<button data-h="${h}" class="${clase}" ${extra}>${t}</button>`;
@@ -84,14 +88,14 @@ const PANTALLAS = {
     setTimeout(() => $('main').classList.toggle('con-barra', V.items.length > 0));
     return titulo(V.editando ? 'Cambiar pedido #' + V.editando.numero : 'Vender', boton('libre', 'Otro producto') + (V.items.length || V.editando ? boton('vaciar', V.editando ? 'No cambiar' : 'Vaciar') : '')) +
       `<div class="venta"><div><input class="campo" id="buscar" type="search" placeholder="Buscar plato" aria-label="Buscar plato" value="${esc(filtro)}" style="margin-bottom:.6rem"><div class="chips"><button data-cat="" class="${catVenta ? '' : 'si'}">Todo</button>${D.categorias.map(c => `<button data-cat="${c.id}" class="${catVenta === c.id ? 'si' : ''}">${esc(c.nombre)}</button>`).join('')}</div>
-      <div class="grilla">${l.map(p => { const a = p.agotado || sinStock(p); return `<button data-sumar="${p.id}" class="${a ? 'apagado' : ''}"><span>${esc(p.nombre)}</span><span>${a ? '<span class="sello no">Agotado</span> ' : ''}<b class="num cond">${plata(p.promo || p.precio)}</b>${p.modo === 'unidad' ? '' : ' <small class="nota">' + MODO[p.modo] + '</small>'}</span></button>`; }).join('') || `<p class="vacio">${D.platos.length ? 'No hay platos con ese nombre.' : 'Cargá tus platos en «Menú».'}</p>`}</div></div>
+      <div class="grilla">${l.map(p => { const a = p.agotado || sinStock(p); return `<button data-sumar="${p.id}" class="${a ? 'apagado' : ''}">${imagen(p)}<span>${esc(p.nombre)}</span><span>${a ? '<span class="sello no">Agotado</span> ' : ''}<b class="num cond">${plata(p.promo || p.precio)}</b>${p.modo === 'unidad' ? '' : ' <small class="nota">' + MODO[p.modo] + '</small>'}</span></button>`; }).join('') || `<p class="vacio">${D.platos.length ? 'No hay platos con ese nombre.' : 'Cargá tus platos en «Menú».'}</p>`}</div></div>
       <aside class="tarjeta" id="cuenta">${cuenta()}</aside></div>${V.items.length ? `<button class="pri barra-venta" data-h="irCuenta"><span>Ver cuenta</span><span class="num">${plata(totalVenta())}</span></button>` : ''}`;
   },
   menu() {
     const f = filtro.toLowerCase();
-    return titulo('Menú y precios', dueno() ? boton('aumentar', 'Aumentar precios') + boton('categorias', 'Categorías') + boton('plato', 'Nuevo plato', 'pri') : '') +
+    return titulo('Menú y precios', dueno() ? boton('plato', 'Nuevo plato', 'pri') + boton('rapida', 'Pegar una lista') + boton('planilla', 'Editar todos') + boton('aumentar', 'Aumentar') + boton('categorias', 'Categorías') : '') +
       `<input class="campo" id="buscar" type="search" placeholder="Buscar plato" aria-label="Buscar plato" value="${esc(filtro)}" style="margin-bottom:1rem">` +
-      (D.categorias.map(c => { const l = D.platos.filter(p => p.categoria === c.id && (!f || p.nombre.toLowerCase().includes(f))); return l.length ? `<h2 style="margin-bottom:.5rem">${esc(c.nombre)}</h2><div class="lista">${l.map(p => `<div class="renglon ${p.oculto ? 'apagado' : ''}">${p.foto ? `<img data-foto="${p.foto}" alt="">` : ''}<div class="crece"><b>${esc(p.nombre)}</b> ${p.oculto ? '<span class="sello">Oculto</span>' : ''}${!p.agotado && sinStock(p) ? '<span class="sello no">Sin insumos</span>' : ''}<br><span class="num">${p.promo ? `<s>${plata(p.precio)}</s>${plata(p.promo)}` : plata(p.precio)} ${MODO[p.modo]}${p.media ? ` · ½ ${plata(p.media)}` : ''}</span></div><button data-agotar="${p.id}" class="${p.agotado ? 'mal-b' : ''}" aria-pressed="${!!p.agotado}">${p.agotado ? 'Agotado' : 'Hay'}</button>${dueno() ? `<button data-plato="${p.id}">Editar</button>` : ''}</div>`).join('')}</div>` : ''; }).join('') || '<div class="tarjeta vacio">No hay platos para mostrar.</div>');
+      (D.categorias.map(c => { const l = D.platos.filter(p => p.categoria === c.id && (!f || p.nombre.toLowerCase().includes(f))); return l.length ? `<h2 style="margin-bottom:.5rem">${esc(c.nombre)}</h2><div class="lista">${l.map(p => `<div class="renglon ${p.oculto ? 'apagado' : ''}">${imagen(p, 'mini')}<div class="crece"><b>${esc(p.nombre)}</b> ${p.destacado ? '<span class="sello am">Destacado</span>' : ''} ${p.oculto ? '<span class="sello">Oculto</span>' : ''}${!p.agotado && sinStock(p) ? '<span class="sello no">Sin insumos</span>' : ''}<br><span class="num">${p.promo ? `<s>${plata(p.precio)}</s>${plata(p.promo)}` : plata(p.precio)} ${MODO[p.modo]}${p.media ? ` · ½ ${plata(p.media)}` : ''}</span>${txtAlcanza(p) ? '<br>' + txtAlcanza(p) : ''}</div><button data-agotar="${p.id}" class="${p.agotado ? 'mal-b' : ''}" aria-pressed="${!!p.agotado}">${p.agotado ? 'Agotado' : 'Hay'}</button>${dueno() ? `<button data-plato="${p.id}">Editar</button>` : ''}</div>`).join('')}</div>` : ''; }).join('') || (f ? '<div class="tarjeta vacio">No hay platos con ese nombre.</div>' : '<div class="tarjeta vacio">Todavía no hay platos. Lo más rápido es «Pegar una lista»: copiás tu menú de WhatsApp o de un documento y se carga solo.</div>'));
   },
   caja() {
     if (!dueno()) return titulo('Caja') + `<div class="tarjeta" style="max-width:460px"><p>Al terminar el turno, contá el efectivo y cerrá la caja. El dueño ve el resultado.</p><br>${boton('cerrarCaja', 'Cerrar caja', 'pri')}</div>`;
@@ -101,7 +105,12 @@ const PANTALLAS = {
       <div><h2 style="margin-bottom:.5rem">Gastos y retiros</h2><div class="lista">${D.gastos.map(g => `<div class="renglon"><div class="crece">${esc(g.concepto)}<br><span class="nota">${fecha(g.fecha)} · ${{ gasto: 'Gasto', retiro: 'Retiro', aporte: 'Aporte', devolucion: 'Devolución' }[g.tipo]} · ${MEDIO[g.medio] || ''}</span></div><b class="num">${plata(g.monto)}</b></div>`).join('') || '<p class="vacio">Sin gastos cargados.</p>'}</div></div></div>`;
   },
   insumos() {
-    return titulo('Insumos', dueno() ? boton('insumo', 'Nuevo insumo', 'pri') : '') + `<p class="nota" style="margin-bottom:.8rem">Bajan solos con cada venta, según lo que cargaste en cada plato.</p><div class="lista">${D.insumos.map(i => `<div class="renglon"><div class="crece"><b>${esc(i.nombre)}</b> ${i.stock <= i.minimo ? '<span class="sello no">Queda poco</span>' : ''}<br><span class="num">${num(i.stock)} ${esc(i.unidad)}</span></div><button data-mover="${i.id}">Entró / se tiró</button>${dueno() ? `<button data-insumo="${i.id}">Editar</button>` : ''}</div>`).join('') || '<p class="vacio">Cargá lo que querés controlar: pollos, papas, tapas…</p>'}</div>`;
+    const pl = D.platos.filter(p => !p.oculto && alcanza(p) !== null).sort((a, b) => alcanza(a) - alcanza(b)), pr = D.presentaciones || [];
+    return titulo('Stock', boton('comprar', 'Cargar compra', 'pri') + (D.insumos.length ? boton('contar', 'Contar stock') : '') + (dueno() ? boton('insumo', 'Nuevo insumo') : '')) + `<div class="venta"><div>
+      <h2 style="margin-bottom:.5rem">Lo que hay</h2><div class="lista">${[...D.insumos].sort((a, b) => (a.stock > a.minimo) - (b.stock > b.minimo) || a.nombre.localeCompare(b.nombre)).map(i => `<div class="renglon"><div class="crece"><b>${esc(i.nombre)}</b> ${i.stock <= i.minimo ? '<span class="sello no">Queda poco</span>' : ''}<br><b class="num cond" style="font-size:1.3rem">${num(i.stock)}</b> <span class="nota">${esc(i.unidad)}</span></div><button data-mover="${i.id}">Se tiró</button>${dueno() ? `<button data-insumo="${i.id}">Editar</button>` : ''}</div>`).join('') || `<div class="vacio"><p>Tocá «Cargar compra» y escribí lo que compraste, por ejemplo «5 pata y muslo». Lo que no exista se crea solo.</p>${dueno() ? '<br>' + boton('ejemploPollo', 'Cargar pollo entero y sus piezas') : ''}</div>`}</div>
+      ${dueno() ? `<div class="fila entre" style="margin-bottom:.5rem"><h2>Lo que compro armado</h2>${boton('presentacion', 'Agregar')}</div><p class="nota" style="margin-bottom:.6rem">Un pollo entero, un cajón o una bolsa: al comprarlo se suma lo que trae adentro.</p><div class="lista">${pr.map(x => `<button class="renglon" data-pres="${x.id}"><span class="crece"><b>${esc(x.nombre)}</b><br><span class="nota">Trae ${esc(aTexto(x.contenido, ', '))}</span></span></button>`).join('') || '<p class="vacio">Ejemplo: «Pollo entero» trae 2 pata y muslo y 2 pechugas.</p>'}</div>` : ''}</div>
+      <div><h2 style="margin-bottom:.5rem">Para cuánto alcanza</h2><div class="lista">${pl.map(p => `<div class="renglon">${imagen(p, 'mini')}<span class="crece">${esc(p.nombre)}</span><span class="cond ${alcanza(p) < 4 ? 'alcanza poco' : ''}" style="font-size:1.4rem">${num(alcanza(p))}</span></div>`).join('') || '<p class="vacio">Editá un plato y poné qué lleva. Acá vas a ver cuántos podés vender.</p>'}</div>
+      ${D.stock ? `<h2 style="margin-bottom:.5rem">Movimientos</h2><div class="lista">${D.stock.map(m => `<div class="renglon"><span class="crece"><b>${{ compra: 'Compra', conteo: 'Conteo', merma: 'Se tiró', ingreso: 'Entró' }[m.tipo] || ''}</b> ${esc(m.detalle)}<br><span class="nota">${fecha(m.fecha)} ${hora(m.fecha)} · ${esc(m.usuario)}</span></span></div>`).join('') || '<p class="vacio">Todavía no hay compras.</p>'}</div>` : ''}</div></div>`;
   },
   clientes() {
     const l = [...D.clientes].sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre)), t = l.reduce((s, c) => s + Math.max(0, c.saldo), 0);
@@ -118,12 +127,14 @@ const PANTALLAS = {
   },
   qr() {
     const caja = (t, p, carta) => `<div class="tarjeta"><h2>${t}</h2><p class="nota" style="margin:.3rem 0 .9rem">${p}</p><div class="qr">${qrSvg(urlMenu(carta))}</div><div class="fila"><button class="pri" data-qr="${carta}">Imprimir</button><button data-copiar="${esc(urlMenu(carta))}">Copiar link</button><a href="${esc(urlMenu(carta))}" target="_blank">Abrir</a></div></div>`;
-    return titulo('Carta y QR') + `<div class="columnas">${caja('Carta para el local', 'Para el mostrador o la vidriera. El cliente escanea y ve platos y precios.', 1)}${caja('Pedidos por la web', 'Para WhatsApp, Instagram o los volantes. El cliente ve los precios y hace el pedido.', '')}</div><p class="nota">Cuando cambiás un precio, los dos se actualizan solos. No hace falta reimprimir el QR.</p>`;
+    return titulo('Tele, carta y QR') + `<div class="columnas"><div class="tarjeta"><h2>Pantalla para la tele</h2><p class="nota" style="margin:.3rem 0 .9rem">Abrí este link en el navegador de la tele, o en una compu o tablet conectada, y tocá «Pantalla completa». Va pasando tus categorías con fotos y precios, y no muestra lo agotado. Se adapta sola a una tele acostada o parada.</p><div class="fila"><a href="${esc(urlTele())}" target="_blank"><button class="pri" type="button">Abrir pantalla</button></a><button data-copiar="${esc(urlTele())}">Copiar link</button></div><p class="nota" style="margin-top:.9rem">Lo que marques como «Destacado» en Menú sale en grande. Los segundos y el texto se cambian en Ajustes.</p></div>${caja('Carta para el local', 'Para el mostrador o la vidriera. El cliente escanea y ve platos y precios.', 1)}${caja('Pedidos por la web', 'Para WhatsApp, Instagram o los volantes. El cliente ve los precios y hace el pedido.', '')}</div><p class="nota">Cuando cambiás un precio, la tele, la carta y el menú se actualizan solos. No hace falta reimprimir el QR.</p>`;
   },
   ajustes() {
     if (!dueno()) return titulo('Ajustes') + `<div class="tarjeta"><p>Entraste como <b>${esc(D.usuario)}</b>. Los ajustes los cambia el dueño.</p><br>${boton('salir', 'Salir')}</div>`;
     const h = JSON.parse(cfg('horarios') || '{}'), t = (k, l, a = '', x = '') => `<label>${l}${a ? ` <small>${a}</small>` : ''}<input name="${k}" value="${esc(cfg(k))}" ${x}></label>`, s = (k, l) => `<label class="check"><input type="checkbox" name="${k}" ${cfg(k) === 'si' ? 'checked' : ''}>${l}</label>`, md = cfg('medios').split(',');
     return titulo('Ajustes') + `<div class="venta"><form id="ajustes" class="tarjeta"><h2>Tu local</h2><br>${t('nombre', 'Nombre', '', 'required maxlength="60"')}<div class="dos"><label>Color<input type="color" name="color" value="${esc(cfg('color'))}"></label><label>Logo<input type="file" id="logo" accept="image/*"></label></div>${cfg('logo') ? `<div class="fila" style="margin-bottom:.8rem"><img class="mini" data-foto="${cfg('logo')}" alt="Logo actual"><button type="button" class="link" data-h="sinLogo">Quitar logo</button></div>` : ''}${t('direccion', 'Dirección')}${t('whatsapp', 'WhatsApp', 'con código de país: 5491155550101', 'inputmode="tel"')}${t('instagram', 'Instagram')}${t('aviso', 'Cartel en el menú', 'ej.: Hoy locro')}
+      <h2 style="margin:1rem 0 .6rem">Estilo</h2><div class="estilos">${[['cadena', 'Cadena', '#c81d25', '#ffc914', "'Lilita One'", 400], ['parrilla', 'Parrilla', '#16181a', '#ff9f1c', 'Oswald', 700], ['fresca', 'Fresca', '#ddefe3', '#0b7a4b', 'Figtree', 800]].map(e => `<label><input type="radio" name="estilo" value="${e[0]}" ${(cfg('estilo') || 'cadena') === e[0] ? 'checked' : ''}><span style="background:${e[2]};color:${e[3]};font-family:${e[4]};font-weight:${e[5]}">${e[1]}</span></label>`).join('')}</div>${s('usarColor', 'Usar mi color en vez del color del estilo')}
+      <h2 style="margin:1rem 0 .6rem">Tele del local</h2>${t('teleSegundos', 'Segundos por pantalla', 'de 5 a 60', 'type="number" min="5" max="60"')}${t('teleTexto', 'Texto al pie', 'opcional', 'maxlength="100" placeholder="Escaneá y pedí desde tu celular"')}
       <h2 style="margin:1rem 0 .6rem">Pedidos por la web</h2>${s('pedidosWeb', 'Recibir pedidos por la web')}${s('retiro', 'El cliente puede pasar a buscar')}${s('conEnvio', 'Hacemos envíos')}${s('agotarSinStock', 'Mostrar agotado cuando faltan insumos')}${t('demora', 'Demora', 'ej.: 30 a 45 minutos')}<p style="font-weight:600">Formas de pago</p>${['efectivo', 'transferencia', 'mercadopago', 'tarjeta'].map(m => `<label class="check"><input type="checkbox" data-medio="${m}" ${md.includes(m) ? 'checked' : ''}>${MEDIO[m]}</label>`).join('')}${t('alias', 'Alias para transferencias')}
       <h2 style="margin:1rem 0 .3rem">Horarios</h2><p class="nota" style="margin-bottom:.6rem">Ejemplo: 11:00-15:00, 19:30-00:30. Dejá vacío el día que no abrís. Si no cargás ninguno, figura siempre abierto.</p>${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map((d, i) => `<label>${d}<input data-dia="${i + 1}" value="${esc(h[i + 1] || '')}"></label>`).join('')}
       <h2 style="margin:1rem 0 .6rem">Impresión</h2><label>Ancho del papel<select name="anchoTicket"><option value="80" ${cfg('anchoTicket') === '80' ? 'selected' : ''}>80 mm</option><option value="58" ${cfg('anchoTicket') === '58' ? 'selected' : ''}>58 mm</option></select></label>${s('comandaAuto', 'Abrir la comanda al tomar un pedido')}${t('pieTicket', 'Texto al pie del ticket')}<button class="pri ancho">Guardar ajustes</button></form>
@@ -189,24 +200,108 @@ async function achicar(archivo, max = 640) {
   }
   throw new Error('La imagen es muy grande. Probá con otra.');
 }
-function formPlato(o) {
-  if (!D.categorias.length) return avisar('Primero creá una categoría.', true);
-  const r = o ? receta(o) : [], filaR = x => `<div class="fila" data-r style="margin-bottom:.4rem"><select class="campo" style="flex:1;margin:0" aria-label="Insumo"><option value="">Elegí un insumo</option>${D.insumos.map(i => `<option value="${i.id}" ${x?.i === i.id ? 'selected' : ''}>${esc(i.nombre)} (${esc(i.unidad)})</option>`).join('')}</select><input class="campo" style="width:90px;margin:0" type="number" min="0" step="any" value="${x?.c ?? ''}" placeholder="Cant." aria-label="Cantidad"></div>`;
-  const d = formulario(o ? 'Editar plato' : 'Nuevo plato', `${campo('nombre', 'Nombre', o?.nombre, 'required maxlength="80"')}<div class="dos"><label>Categoría<select name="categoria">${D.categorias.map(c => `<option value="${c.id}" ${o?.categoria === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label><label>Se vende por<select name="modo">${[['unidad', 'Unidad'], ['porcion', 'Porción'], ['kg', 'Kilo'], ['docena', 'Docena']].map(m => `<option value="${m[0]}" ${o?.modo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label>${campo('precio', 'Precio', o?.precio, PESOS + ' required')}${campo('media', 'Precio de la mitad', o?.media || '', PESOS, 'opcional')}${campo('promo', 'Precio de promo', o?.promo || '', PESOS, 'opcional')}${campo('orden', 'Orden en el menú', o?.orden ?? D.platos.length + 1, NUM)}</div>
-  <label>Descripción<textarea name="descripcion" rows="2" maxlength="300">${esc(o?.descripcion)}</textarea></label><label>Foto<input type="file" accept="image/*" id="foto"></label>${o?.foto ? `<label class="check"><input type="checkbox" id="sinFoto">Quitar la foto actual</label>` : ''}<label class="check"><input type="checkbox" id="oculto" ${o?.oculto ? 'checked' : ''}>No mostrarlo en el menú</label>
-  <p style="font-weight:600;margin:.6rem 0 .3rem">Insumos que gasta <small class="nota">(por unidad, porción, kilo o docena; la mitad gasta la mitad)</small></p><div id="recetas">${r.map(filaR).join('')}</div>${D.insumos.length ? '<button type="button" class="link" id="masR">Agregar insumo</button>' : '<p class="nota">Todavía no cargaste insumos.</p>'}<br><br>`, async (x, f) => {
-    const a = $('#foto', f).files[0]; let foto = $('#sinFoto', f)?.checked ? '' : o?.foto || ''; if (a) foto = (await api('subirFoto', { datos: await achicar(a) })).id;
-    x.receta = JSON.stringify($$('[data-r]', f).map(e => ({ i: $('select', e).value, c: Number($('input', e).value) })).filter(e => e.i && e.c > 0));
-    await api('guardar', { que: 'platos', datos: { ...x, id: o?.id, foto, oculto: $('#oculto', f).checked } });
-  }, borrarX('platos', o));
-  $('#masR', d)?.addEventListener('click', () => $('#recetas', d).insertAdjacentHTML('beforeend', filaR()));
+/* ---------- Escribir insumos en texto: «5 pata y muslo», «2,5 kg papas» ---------- */
+const raiz = t => llano(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(w => w && !['de', 'del', 'la', 'el', 'los', 'las'].includes(w)).map(w => w.length > 3 ? w.replace(/(es|s|e)$/, '') : w).join(' ');
+const UNIDAD = { kg: 'kg', kgs: 'kg', kilo: 'kg', kilos: 'kg', g: 'g', gr: 'g', grs: 'g', gramos: 'g', l: 'litros', lt: 'litros', lts: 'litros', litro: 'litros', litros: 'litros', docena: 'docena', docenas: 'docena', u: 'unidad', unidad: 'unidad', unidades: 'unidad' };
+function leerLinea(l, conPres) {
+  l = l.replace(/^[\s•*·-]+/, '').trim(); if (!l) return null;
+  const n = v => Number(v.replace(',', '.')); let c = 1, r = l, m;
+  if ((m = l.match(/^(?:(\d+)\s*\/\s*(\d+)|(\d+(?:[.,]\d+)?)|(medio|media|½|un|una))\s*x?\s*(.+)$/i))) { c = m[1] ? m[1] / m[2] : m[3] ? n(m[3]) : /^un/i.test(m[4]) ? 1 : .5; r = m[5]; }
+  else if ((m = l.match(/^(.+?)\s*[:x-]?\s+(\d+(?:[.,]\d+)?)\s*([a-z]*)\.?$/i)) && (!m[3] || UNIDAD[m[3].toLowerCase()])) { c = n(m[2]); r = (m[3] ? m[3] + ' ' : '') + m[1]; }
+  const buscar = t => { const k = raiz(t), i = D.insumos.find(x => raiz(x.nombre) === k); if (i) return { i }; const p = conPres && (D.presentaciones || []).find(x => raiz(x.nombre) === k); return p ? { p } : null; };
+  let e = buscar(r), u = ''; if (!e && (m = r.match(/^([a-z]+)\.?\s+(?:de\s+)?(.+)$/i)) && UNIDAD[m[1].toLowerCase()]) { u = UNIDAD[m[1].toLowerCase()]; r = m[2]; e = buscar(r); }
+  if (u === 'docena') { c *= 12; u = 'unidad'; } if (u === 'g') { c /= 1000; u = 'kg'; }
+  const chocan = e?.i && u && u !== 'unidad' && llano(e.i.unidad) !== u;
+  return { c: Math.round(c * 1000) / 1000, nombre: r.charAt(0).toUpperCase() + r.slice(1), unidad: u || 'unidad', ...(e || {}), mal: !(c > 0) ? 'Falta la cantidad' : chocan ? `Se cuenta en ${e.i.unidad}, no en ${u}` : '' };
+}
+const leerTexto = (t, conPres) => t.split(/\n|,(?!\d)|;/).map(l => leerLinea(l, conPres)).filter(Boolean);
+const aTexto = (json, sep = '\n') => { try { return JSON.parse(json || '[]').map(r => [r, de('insumos', r.i)]).filter(x => x[1]).map(([r, i]) => `${String(r.c).replace('.', ',')} ${i.unidad === 'unidad' ? '' : i.unidad + ' '}${i.nombre}`).join(sep); } catch (e) { return ''; } };
+const cajaInsumos = (id, l, v, ej, conPres) => `<label>${l}<textarea id="${id}" rows="3" placeholder="${ej}">${esc(v)}</textarea></label><div class="chips">${[...(conPres ? D.presentaciones || [] : []), ...D.insumos].slice(0, 40).map(x => `<button type="button" data-poner="${esc(x.nombre)}">+ ${esc(x.nombre)}</button>`).join('')}</div><div class="previa" id="${id}P" hidden></div>`;
+function activarCaja(d, id, conPres, fila) {
+  const t = $('#' + id, d), ver = () => { const l = leerTexto(t.value, conPres); $('#' + id + 'P', d).hidden = !l.length; $('#' + id + 'P', d).innerHTML = l.map(x => `<p><span>${esc(x.p?.nombre || x.i?.nombre || x.nombre)} ${x.mal ? `<span class="sello no">${esc(x.mal)}</span>` : x.i || x.p ? '' : '<span class="sello am">Nuevo</span>'}</span><b class="num">${fila(x)}</b></p>`).join(''); };
+  t.addEventListener('input', ver); ver();
+  d.addEventListener('click', e => { const b = e.target.closest('[data-poner]'); if (!b) return; t.value = (t.value.trim() ? t.value.replace(/\s*$/, '\n') : '') + '1 ' + b.dataset.poner; ver(); t.focus(); const i = t.value.lastIndexOf('\n') + 1; t.setSelectionRange(i, i + 1); });
+}
+const unidadDe = x => { const u = x.i ? x.i.unidad : x.p ? '' : x.unidad; return u === 'unidad' ? '' : u; };
+async function resolver(l) { // crea lo que falta y devuelve [{ i | p, c }]
+  const mal = l.find(x => x.mal); if (mal) throw new Error(`${mal.nombre}: ${mal.mal}.`);
+  const hechos = {}, r = [];
+  for (const x of l) {
+    if (x.p) { r.push({ p: x.p.id, c: x.c }); continue; }
+    let id = x.i?.id || hechos[raiz(x.nombre)];
+    if (!id) { if (!dueno()) throw new Error(`«${x.nombre}» no está cargado. Pedile al dueño que lo agregue.`); id = hechos[raiz(x.nombre)] = (await api('guardar', { que: 'insumos', datos: { nombre: x.nombre, unidad: x.unidad, stock: 0, minimo: 0 } })).id; D.insumos.push({ id, nombre: x.nombre, unidad: x.unidad, stock: 0, minimo: 0 }); }
+    const y = r.find(z => z.i === id); y ? y.c += x.c : r.push({ i: id, c: x.c });
+  }
+  return r;
+}
+function formCompra() {
+  const id = idNuevo(), d = formulario('Cargar compra', cajaInsumos('comp', 'Qué compraste <small>(uno por línea, o tocá los de abajo)</small>', '', '5 pata y muslo&#10;2 pollo entero&#10;20 kg papas', true) + (dueno() ? `<div class="dos">${campo('pago', 'Cuánto pagaste', '', PESOS, 'opcional, se anota como gasto')}<label>Con qué <small>&nbsp;</small><select name="medio">${Object.entries(MEDIO).filter(m => m[0] !== 'fiado').map(m => `<option value="${m[0]}">${m[1]}</option>`).join('')}</select></label></div>` : ''), async x => {
+    const l = leerTexto($('#comp', d).value, true); if (!l.length) throw new Error('Escribí qué compraste.'); await api('comprar', { id, items: await resolver(l), pago: x.pago || 0, medio: x.medio });
+  });
+  activarCaja(d, 'comp', true, x => x.p ? esc(JSON.parse(x.p.contenido).map(r => { const i = de('insumos', r.i); return i ? `+${num(r.c * x.c)} ${i.nombre}` : ''; }).join(', ')) : `+${num(x.c)} ${esc(unidadDe(x))} → ${num((x.i?.stock || 0) + x.c)}`);
+}
+function formContar() {
+  formulario('Contar stock', `<p class="nota" style="margin-bottom:.8rem">Escribí lo que hay de verdad. Lo que no cambies queda igual.</p>${D.insumos.map(i => `<label>${esc(i.nombre)} <small>(${esc(i.unidad)}, figuran ${num(i.stock)})</small><input data-i="${i.id}" ${NUM} value="${i.stock}"></label>`).join('')}`, (x, f) => api('contarStock', { items: $$('[data-i]', f).filter(e => e.value !== '' && Number(e.value) !== de('insumos', e.dataset.i).stock).map(e => ({ i: e.dataset.i, c: e.value })) }));
+}
+function formPresentacion(o) {
+  const d = formulario(o ? 'Editar' : 'Algo que compro armado', campo('nombre', 'Cómo se llama', o?.nombre, 'required maxlength="60" placeholder="Pollo entero"') + cajaInsumos('pres', 'Qué trae cada uno', aTexto(o?.contenido), '2 pata y muslo&#10;2 pechuga'), async x => { const l = leerTexto($('#pres', d).value); if (!l.length) throw new Error('Poné qué trae.'); await api('guardar', { que: 'presentaciones', datos: { id: o?.id, nombre: x.nombre, contenido: JSON.stringify(await resolver(l)) } }); }, borrarX('presentaciones', o));
+  activarCaja(d, 'pres', false, x => `${num(x.c)} ${esc(unidadDe(x))}`);
+}
+
+/* ---------- Carga rápida del menú ---------- */
+function leerPrecio(t) { t = t.replace(/[$\s]/g, ''); return Number(/^\d{1,3}([.,]\d{3})+$/.test(t) ? t.replace(/[.,]/g, '') : t.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); }
+function leerMenu(t) {
+  let cat = ''; const r = [];
+  t.split('\n').forEach(l => {
+    l = l.replace(/[*_~]|\p{Extended_Pictographic}|\uFE0F/gu, '').replace(/^[\s•·>\-–—]+/, '').trim(); if (!l) return;
+    const N = '\\$?\\s*\\d[\\d.,]*', m = l.match(new RegExp(`^(.*?[^\\d\\s$.,/|:=\\-–—][^$/|]*?)[\\s.:=\\-–—|\\t]*(${N})(?:\\s*(?:/|\\||½|1/2|media:?|medio:?|y media:?)+\\s*(${N}))?\\s*(?:c/u|\\.-|,-|pesos|ars)?$`, 'i')), precio = m && leerPrecio(m[2]);
+    if (!m || !(precio >= 20)) { cat = l.replace(/[:\s]+$/, ''); cat = cat === cat.toUpperCase() ? cat.charAt(0) + cat.slice(1).toLowerCase() : cat; r.push({ esCat: 1, nombre: cat }); return; }
+    let n = m[1].replace(/[\s.:=\-–—|(]+$/, '').trim(), modo = 'unidad', desc = '', x;
+    if ((x = n.match(/^(.*?)\s*\(([^)]*)\)?$/)) && x[1]) { n = x[1]; desc = x[2]; }
+    if ((x = n.match(/\s+(?:x|por|el|la)\s*(kg|kilo|docena|doc|porci[oó]n|unidad)\.?$/i))) { modo = /^k/i.test(x[1]) ? 'kg' : /^d/i.test(x[1]) ? 'docena' : /^p/i.test(x[1]) ? 'porcion' : 'unidad'; n = n.slice(0, x.index).trim(); }
+    r.push({ categoria: cat, nombre: n.charAt(0).toUpperCase() + n.slice(1), descripcion: desc, precio, media: m[3] ? leerPrecio(m[3]) : 0, modo });
+  });
+  return r;
+}
+function formRapida() {
+  const d = formulario('Pegar una lista', `<p class="nota" style="margin-bottom:.6rem">Un plato por línea, con el precio al final. Un renglón sin precio es una categoría. Con una barra agregás el precio de la mitad.</p><label>Tu menú<textarea id="lista" rows="9" placeholder="POLLOS&#10;Pollo al spiedo 16500 / 9000&#10;Pata y muslo con papas 8900&#10;&#10;EMPANADAS&#10;Empanadas de carne x docena 18000"></textarea></label><label id="sinCat" hidden>Categoría para los que no tienen<select>${D.categorias.map(c => `<option>${esc(c.nombre)}</option>`).join('')}<option>Otros</option></select></label><div class="previa" id="listaP" hidden></div>`, async () => {
+    const l = platos(); if (!l.length) throw new Error('No encontré platos con precio. Revisá la lista.'); const r = await api('cargaRapida', { platos: l }); setTimeout(() => avisar(`${r.nuevos} platos nuevos, ${r.cambiados} con precio actualizado`), 500);
+  });
+  const platos = () => leerMenu($('#lista', d).value).filter(x => !x.esCat).map(x => ({ ...x, categoria: x.categoria || $('#sinCat select', d).value }));
+  const ver = () => { const l = leerMenu($('#lista', d).value), p = l.filter(x => !x.esCat), k = n => llano(n).replace(/[^a-z0-9]+/g, ' ').trim(); $('#sinCat', d).hidden = !p.some(x => !x.categoria); $('#listaP', d).hidden = !l.length; $('#listaP', d).innerHTML = l.map(x => { if (x.esCat) return `<p class="cat"><span>${esc(x.nombre)}</span><span class="nota">categoría</span></p>`; const y = D.platos.find(z => k(z.nombre) === k(x.nombre)); return `<p><span>${esc(dibujo(x))} ${esc(x.nombre)} ${y ? '<span class="sello">Cambia precio</span>' : ''}</span><b class="num">${y && y.precio !== x.precio ? `<s>${plata(y.precio)}</s>` : ''}${plata(x.precio)}${x.modo === 'unidad' ? '' : ' ' + MODO[x.modo]}${x.media ? ' · ½ ' + plata(x.media) : ''}</b></p>`; }).join(''); $('.pri', d).textContent = p.length ? `Cargar ${p.length} ${p.length === 1 ? 'plato' : 'platos'}` : 'Cargar'; };
+  $('#lista', d).addEventListener('input', ver); $('#sinCat select', d).addEventListener('change', ver); $('.pri', d).textContent = 'Cargar';
+}
+function formPlanilla() {
+  if (!D.platos.length) return avisar('Todavía no hay platos.', true);
+  const d = formulario('Editar todos', `<div style="overflow-x:auto;margin-bottom:1rem"><table class="hoja"><thead><tr><th>Plato</th><th>Precio</th><th>Mitad</th><th>Promo</th></tr></thead><tbody>${D.categorias.map(c => { const l = D.platos.filter(p => p.categoria === c.id); return l.length ? `<tr><th colspan="4">${esc(c.nombre)}</th></tr>` + l.map(p => `<tr data-p="${p.id}"><td><input name="nombre" maxlength="80" value="${esc(p.nombre)}" aria-label="Nombre"></td>${['precio', 'media', 'promo'].map(k => `<td><input name="${k}" ${PESOS} value="${p[k] || ''}" aria-label="${{ precio: 'Precio', media: 'Mitad', promo: 'Promo' }[k]} de ${esc(p.nombre)}"></td>`).join('')}</tr>`).join('') : ''; }).join('')}</tbody></table></div>`, async (x, f) => {
+    const l = $$('[data-p]', f).filter(r => $('.cambio', r)).map(r => ({ id: r.dataset.p, ...Object.fromEntries($$('input', r).map(i => [i.name, i.value])) })); if (l.length) await api('platosVarios', { platos: l });
+  });
+  d.classList.add('grande'); d.addEventListener('input', e => e.target.classList.toggle('cambio', e.target.value !== e.target.defaultValue));
+  d.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return; e.preventDefault(); const l = $$(`input[name=${e.target.name}]`, d), s = l[l.indexOf(e.target) + 1]; if (s) { s.focus(); s.select(); } });
+}
+function formPlato(o, copia) {
+  const b = copia || o, d = formulario(o ? 'Editar plato' : 'Nuevo plato', `${campo('nombre', 'Nombre', copia ? copia.nombre + ' (copia)' : b?.nombre, 'required maxlength="80"')}<div class="dos">${campo('precio', 'Precio', b?.precio, PESOS + ' required')}${campo('media', 'Precio de la mitad', b?.media || '', PESOS, 'opcional')}<label>Categoría<select name="categoria">${D.categorias.map(c => `<option value="${c.id}" ${b?.categoria === c.id ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}<option value="nueva" ${D.categorias.length ? '' : 'selected'}>+ Nueva categoría</option></select></label><label>Se vende por<select name="modo">${[['unidad', 'Unidad'], ['porcion', 'Porción'], ['kg', 'Kilo'], ['docena', 'Docena']].map(m => `<option value="${m[0]}" ${b?.modo === m[0] ? 'selected' : ''}>${m[1]}</option>`).join('')}</select></label></div><div id="catN" hidden>${campo('catNueva', 'Nombre de la categoría', '', 'maxlength="60"')}</div>
+  ${cajaInsumos('lleva', 'Qué lleva <small>(para descontar del stock; la mitad gasta la mitad)</small>', aTexto(b?.receta), '1 pata y muslo&#10;300 g papas')}<label>Foto <small>(si no ponés, sale un dibujo)</small><input type="file" accept="image/*" id="foto"></label>${o?.foto ? '<label class="check"><input type="checkbox" id="sinFoto">Quitar la foto actual</label>' : ''}
+  <details><summary>Más opciones</summary><label>Descripción<textarea name="descripcion" rows="2" maxlength="300">${esc(b?.descripcion)}</textarea></label><div class="dos">${campo('promo', 'Precio de promo', b?.promo || '', PESOS, 'opcional')}${campo('orden', 'Orden en el menú', o?.orden ?? D.platos.length + 1, NUM)}</div><label>Dibujo<select name="dibujo"><option value="">Automático</option>${[...new Set(DIBUJOS.map(x => x[1]))].map(x => `<option ${b?.dibujo === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="check"><input type="checkbox" id="destacado" ${b?.destacado ? 'checked' : ''}>Destacarlo en la tele</label><label class="check"><input type="checkbox" id="oculto" ${b?.oculto ? 'checked' : ''}>No mostrarlo en el menú</label></details>${o ? '<button type="button" class="link" id="copiar">Duplicar este plato</button><br><br>' : ''}`, async (x, f) => {
+    if (x.categoria === 'nueva') { if (!x.catNueva.trim()) throw new Error('Poné el nombre de la categoría.'); const ya = D.categorias.find(c => llano(c.nombre) === llano(x.catNueva.trim())); x.categoria = ya ? ya.id : (await api('guardar', { que: 'categorias', datos: { nombre: x.catNueva, orden: D.categorias.length + 1 } })).id; if (!ya) { D.categorias.push({ id: x.categoria, nombre: x.catNueva.trim(), orden: 99 }); } }
+    const receta = JSON.stringify(await resolver(leerTexto($('#lleva', f).value))), a = $('#foto', f).files[0]; let foto = $('#sinFoto', f)?.checked ? '' : o?.foto || ''; if (a) foto = (await api('subirFoto', { datos: await achicar(a) })).id;
+    delete x.catNueva; await api('guardar', { que: 'platos', datos: { ...x, id: o?.id, foto, receta, destacado: $('#destacado', f).checked, oculto: $('#oculto', f).checked } });
+  }, borrarX('platos', o)), f = $('form', d), cat = () => { $('#catN', d).hidden = f.categoria.value !== 'nueva'; };
+  f.categoria.addEventListener('change', cat); cat(); activarCaja(d, 'lleva', false, x => `${num(x.c)} ${esc(unidadDe(x))}${x.i && x.c > 0 ? ` · alcanza para ${num(Math.max(0, Math.floor(x.i.stock / x.c + 1e-6)))}` : ''}`);
+  $('#copiar', d)?.addEventListener('click', () => { d.close(); formPlato(null, o); });
 }
 const formCliente = o => formulario(o ? 'Editar cliente' : 'Nuevo cliente', campo('nombre', 'Nombre', o?.nombre, 'required maxlength="80"') + campo('telefono', 'Teléfono', o?.telefono, 'type="tel"') + campo('direccion', 'Dirección', o?.direccion) + campo('nota', 'Nota', o?.nota), guardarX('clientes', o), dueno() && borrarX('clientes', o));
 const formZona = o => formulario(o ? 'Editar zona' : 'Nueva zona', campo('nombre', 'Zona', o?.nombre, 'required maxlength="60" placeholder="Hasta 10 cuadras"') + `<div class="dos">${campo('costo', 'Costo de envío', o?.costo ?? '', PESOS)}${campo('minimo', 'Pedido mínimo', o?.minimo || '', PESOS, 'opcional')}</div>`, guardarX('zonas', o), borrarX('zonas', o));
 const formInsumo = o => formulario(o ? 'Editar insumo' : 'Nuevo insumo', campo('nombre', 'Nombre', o?.nombre, 'required maxlength="60"') + campo('unidad', 'Se cuenta en', o?.unidad || 'unidad', 'required list="unid"') + '<datalist id="unid"><option value="unidad"><option value="kg"><option value="litros"></datalist>' + `<div class="dos">${campo('stock', 'Hay ahora', o?.stock ?? 0, 'type="number" step="any"')}${campo('minimo', 'Avisar cuando queden', o?.minimo ?? 0, NUM)}</div>`, guardarX('insumos', o), borrarX('insumos', o));
 function formCategorias() {
-  const d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>Categorías</h2><div class="lista">${D.categorias.map(c => `<button class="renglon" data-c="${c.id}"><span class="crece">${esc(c.nombre)}</span><span class="nota">${D.platos.filter(p => p.categoria === c.id).length} platos</span></button>`).join('')}</div><button class="pri" data-c="">Nueva categoría</button>`);
-  d.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; const o = de('categorias', b.dataset.c); d.close(); formulario(o ? 'Editar categoría' : 'Nueva categoría', campo('nombre', 'Nombre', o?.nombre, 'required maxlength="60"') + campo('orden', 'Orden en el menú', o?.orden ?? D.categorias.length + 1, NUM), guardarX('categorias', o), borrarX('categorias', o)); });
+  const d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>Categorías</h2><form class="fila" style="margin-bottom:1rem"><input class="campo" name="nombre" maxlength="60" required placeholder="Nueva categoría" aria-label="Nueva categoría" style="flex:1;margin:0;min-width:150px"><button class="pri">Agregar</button></form><div class="lista" id="cats"></div>`);
+  const ver = () => { $('#cats', d).innerHTML = D.categorias.map((c, k) => `<div class="renglon"><span class="crece"><b>${esc(c.nombre)}</b><br><span class="nota">${D.platos.filter(p => p.categoria === c.id).length} platos</span></span><button data-s="-1" data-k="${k}" ${k ? '' : 'disabled'} aria-label="Subir ${esc(c.nombre)}">↑</button><button data-s="1" data-k="${k}" ${k < D.categorias.length - 1 ? '' : 'disabled'} aria-label="Bajar ${esc(c.nombre)}">↓</button><button data-c="${c.id}">Editar</button></div>`).join('') || '<p class="vacio">Todavía no hay categorías.</p>'; }; ver();
+  $('form', d).onsubmit = e => { e.preventDefault(); const f = e.target; ocupado($('.pri', f), async () => { await api('guardar', { que: 'categorias', datos: { nombre: f.nombre.value, orden: D.categorias.length + 1 } }); f.reset(); await leer(true); ver(); f.nombre.focus(); }); };
+  $('#cats', d).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.s) { const k = Number(b.dataset.k), l = D.categorias.map(c => c.id), v = k + Number(b.dataset.s); [l[k], l[v]] = [l[v], l[k]]; ocupado(b, async () => { await api('ordenarCategorias', { ids: l }); await leer(true); }).then(ver); return; }
+    const o = de('categorias', b.dataset.c); d.close(); formulario('Editar categoría', campo('nombre', 'Nombre', o.nombre, 'required maxlength="60"'), guardarX('categorias', o), borrarX('categorias', o));
+  });
 }
 function formAumento() {
   const d = formulario('Aumentar precios', `<div class="dos">${campo('porcentaje', 'Porcentaje', '10', 'type="number" min="-90" max="500" step="any" required', 'negativo para bajar')}<label>Redondear a<select name="redondeo"><option>1</option><option>10</option><option>50</option><option selected>100</option><option>500</option></select></label></div><label>Qué platos<select name="categoria"><option value="">Todo el menú</option>${D.categorias.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label><div class="lista" id="previa" style="max-height:38vh;overflow:auto"></div>`, x => api('aumentar', x)), f = $('form', d);
@@ -234,11 +329,13 @@ async function verCuenta(id) {
 }
 
 /* ---------- Acciones ---------- */
-const irA = v => { vista = v; filtro = ''; $('.panel') && pintar(); scrollTo(0, 0); };
+const irA = v => { vista = v; filtro = ''; $('.panel') && pintar(); scrollTo({ top: 0, behavior: 'instant' }); };
 const ACCIONES = {
   salir: () => alVencer(), nuevaVenta: () => { V = V.editando ? ventaVacia() : V; irA('vender'); },
   mas() { const d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>${esc(cfg('nombre'))}</h2>${visibles().slice(4).map(v => `<button class="renglon" data-ir="${v[0]}">${v[1]}</button>`).join('')}<button class="renglon" data-ir="">Salir</button>`); d.addEventListener('click', e => { const b = e.target.closest('[data-ir]'); if (!b) return; d.close(); b.dataset.ir ? irA(b.dataset.ir) : alVencer(); }); },
   vaciar() { const e = V.editando; V = ventaVacia(); e ? irA('pedidos') : pintar(); }, irCuenta: () => $('#cuenta').scrollIntoView(),
+  comprar: formCompra, contar: formContar, presentacion: () => formPresentacion(), rapida: formRapida, planilla: formPlanilla,
+  ejemploPollo(b) { ocupado(b, async () => { const r = await resolver(leerTexto('2 pata y muslo\n2 pechuga\n2 ala')); await api('guardar', { que: 'presentaciones', datos: { nombre: 'Pollo entero', contenido: JSON.stringify(r) } }); await leer(true); avisar('Listo. Si tu pollo trae otra cosa, editalo'); }); },
   libre: () => formularioLibre(), plato: () => formPlato(), categorias: formCategorias, aumentar: formAumento, insumo: () => formInsumo(), cliente: () => formCliente(), zona: () => formZona(),
   cobrarVenta() {
     pedirMedio(totalVenta(), V.clienteId, (b, medio, clienteId, d) => ocupado(b, async () => { const r = await api('pedidoCrear', { ...datosVenta(), clienteId, medio, entregado: $('#ya', d).checked }); d.close(); await leer(true); avisar(`Pedido #${r.pedido.numero} cobrado`); terminarVenta(r.pedido, r.pedido.estado === 'preparando'); }), `<label class="check"><input type="checkbox" id="ya" ${V.tipo === 'mostrador' ? 'checked' : ''}>Ya se lo lleva</label><br>`);
@@ -267,7 +364,8 @@ $('#app').addEventListener('click', e => {
   else if (x.tipo) { V.tipo = x.tipo; pintar(); }
   else if (x.agotar) hacer(b, 'platoAgotado', { id: x.agotar, agotado: !de('platos', x.agotar).agotado });
   else if (x.plato) formPlato(de('platos', x.plato)); else if (x.insumo) formInsumo(de('insumos', x.insumo)); else if (x.zona) formZona(de('zonas', x.zona)); else if (x.empleado) formEmpleado(de('empleados', x.empleado)); else if (x.cuenta) verCuenta(x.cuenta);
-  else if (x.mover) { const i = de('insumos', x.mover); formulario(esc(i.nombre), `<p>Hay ${num(i.stock)} ${esc(i.unidad)}.</p><br><label>Qué pasó<select name="s"><option value="1">Entró mercadería</option><option value="-1">Se tiró o se usó aparte</option></select></label>${campo('cantidad', 'Cantidad', '', NUM + ' required')}`, y => api('insumoMover', { id: i.id, cantidad: y.cantidad * y.s })); }
+  else if (x.mover) { const i = de('insumos', x.mover); formulario('Se tiró o se usó aparte', `<p><b>${esc(i.nombre)}</b>: hay ${num(i.stock)} ${esc(i.unidad)}.</p><br>${campo('cantidad', 'Cuánto sacar', '', NUM + ' required')}`, y => api('insumoMover', { id: i.id, cantidad: -y.cantidad })); }
+  else if (x.pres) formPresentacion(de('presentaciones', x.pres));
   else if (x.rango !== undefined) { const h = hoy(), menos = n => new Date(Date.parse(h + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10); rango = x.rango === 'mes' ? { desde: h.slice(0, 8) + '01', hasta: h } : x.rango === '1' ? { desde: menos(1), hasta: menos(1) } : { desde: x.rango === '7' ? menos(6) : h, hasta: h }; pedirResumen(); }
   else if (x.qr !== undefined) imprimir(`<div class="hoja-qr"><h1>${esc(cfg('nombre'))}</h1>${qrSvg(urlMenu(x.qr))}<p>${x.qr ? 'Escaneá y mirá la carta' : 'Escaneá y hacé tu pedido'}</p></div>`, 'A4');
   else if (x.copiar) navigator.clipboard.writeText(x.copiar).then(() => avisar('Link copiado'), () => avisar('No se pudo copiar. Abrilo y copialo desde el navegador.', true));
@@ -285,7 +383,7 @@ $('#app').addEventListener('change', e => { if (['desde', 'hasta'].includes(e.ta
 $('#app').addEventListener('submit', e => {
   if (e.target.id !== 'ajustes') return; e.preventDefault(); const f = e.target;
   ocupado($('.pri', f), async () => {
-    const x = Object.fromEntries(new FormData(f)); ['pedidosWeb', 'retiro', 'conEnvio', 'agotarSinStock', 'comandaAuto'].forEach(k => x[k] = f[k].checked ? 'si' : 'no');
+    const x = Object.fromEntries(new FormData(f)); ['pedidosWeb', 'retiro', 'conEnvio', 'agotarSinStock', 'comandaAuto', 'usarColor'].forEach(k => x[k] = f[k].checked ? 'si' : 'no');
     x.medios = $$('[data-medio]', f).filter(i => i.checked).map(i => i.dataset.medio).join(',') || 'efectivo'; x.horarios = JSON.stringify(Object.fromEntries($$('[data-dia]', f).map(i => [i.dataset.dia, i.value.trim()])));
     const a = $('#logo', f).files[0]; if (a) x.logo = (await api('subirFoto', { datos: await achicar(a, 400) })).id;
     await api('guardarConfig', { datos: x }); await leer(true); avisar('Ajustes guardados');

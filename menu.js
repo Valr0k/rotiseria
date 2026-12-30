@@ -11,15 +11,14 @@ const puedePedir = () => !SOLO_CARTA && M.abierto && M.config.pedidosWeb === 'si
 async function cargar(primera) {
   try { M = await llamar('menu', { negocio: NEG }); } catch (e) { if (primera || !M) $('#app').innerHTML = `<div class="vacio"><h2>No pudimos abrir el menú</h2><p>${esc(e.message)}</p><br><button onclick="cargar(true)">Reintentar</button></div>`; return; }
   carrito = carrito.filter(i => { const p = plato(i.p); return p && !p.agotado && (!i.m || p.media); });
-  aplicarMarca(M.config.color); document.title = 'Menú de ' + M.config.nombre; if (!$('dialog')) pintar();
+  aplicarMarca(M.config); document.title = 'Menú de ' + M.config.nombre; if (!$('dialog')) pintar();
 }
 function htmlPlato(p) {
   const q = m => carrito.filter(i => i.p === p.id && i.m === m).reduce((t, i) => t + i.q, 0), pedir = puedePedir() && !p.agotado;
-  const boton = m => { const c = q(m); return c ? `<span class="pasos"><button data-menos="${p.id}" data-m="${m}" aria-label="Quitar ${esc(p.nombre)}">−</button><span class="num">${m ? '½ × ' : ''}${num(c)}</span><button data-mas="${p.id}" data-m="${m}" aria-label="Agregar ${esc(p.nombre)}">+</button></span>` : `<button data-mas="${p.id}" data-m="${m}">Agregar${m ? ' ½' : ''}</button>`; };
-  return `<article class="plato ${p.agotado ? 'apagado' : ''}">${p.foto ? `<img data-foto="${p.foto}" alt="${esc(p.nombre)}">` : ''}<div class="cuerpo">
-  <div class="carta-linea"><h3>${esc(p.nombre)}</h3><span class="num cond">${p.promo ? `<s>${plata(p.precio)}</s><span class="oferta">${plata(p.promo)}</span>` : plata(p.precio)}${p.modo === 'unidad' ? '' : ` <small>${p.modo === 'kg' ? 'el kg' : p.modo === 'docena' ? 'la docena' : 'la porción'}</small>`}</span></div>
-  ${p.media ? `<div class="carta-linea sub"><span>${p.modo === 'docena' ? 'Media docena' : p.modo === 'porcion' ? 'Media porción' : 'Medio'}</span><span class="num cond">${plata(p.media)}</span></div>` : ''}
-  ${p.descripcion ? `<p class="nota">${esc(p.descripcion)}</p>` : ''}${p.agotado ? '<span class="sello no">Agotado por hoy</span>' : ''}${pedir ? `<div class="fila">${boton(0)}${p.media ? boton(1) : ''}</div>` : ''}</div></article>`;
+  const boton = m => { const c = q(m), n = esc(p.nombre) + (m ? ', mitad' : ''); return c ? `<span class="pasos"><button data-menos="${p.id}" data-m="${m}" aria-label="Quitar ${n}">−</button><span class="num">${num(c)}</span><button data-mas="${p.id}" data-m="${m}" aria-label="Agregar ${n}">+</button></span>` : m ? `<button data-mas="${p.id}" data-m="1" aria-label="Agregar ${n}">Agregar</button>` : `<button class="mas" data-mas="${p.id}" data-m="0" aria-label="Agregar ${n}">+</button>`; };
+  const por = { kg: ' el kg', docena: ' la docena', porcion: '', unidad: '' }[p.modo] || '';
+  return `<article class="plato ${p.agotado ? 'apagado' : ''}"><div><h3>${esc(p.nombre)}</h3>${p.descripcion ? `<p class="nota">${esc(p.descripcion)}</p>` : ''}<p class="precio num cond">${p.promo ? `<s>${plata(p.precio)}</s><span class="oferta">${plata(p.promo)}</span>` : plata(p.precio)}<small>${por}</small></p>${p.agotado ? '<span class="sello no">Agotado por hoy</span>' : ''}</div>
+  <div class="fotito">${imagen(p)}${pedir ? boton(0) : ''}</div>${p.media ? `<div class="mitad"><span>${p.modo === 'docena' ? 'Media docena' : p.modo === 'porcion' ? 'Media porción' : 'La mitad'} <b class="num">${plata(p.media)}</b></span>${pedir ? boton(1) : ''}</div>` : ''}</article>`;
 }
 const DIAS = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 function pintar() {
@@ -33,7 +32,7 @@ function pintar() {
   <section><h2>El local</h2>${Object.keys(h).length ? `<table class="tabla">${DIAS.map((d, i) => i ? `<tr><td>${d}</td><td class="d">${esc(h[i] || 'Cerrado')}</td></tr>` : '').join('')}</table>` : ''}
   <p style="margin-top:.8rem">${c.whatsapp ? `<a href="https://wa.me/${c.whatsapp}" target="_blank" rel="noopener">Escribinos por WhatsApp</a>` : ''}${c.instagram ? ` · <a href="https://instagram.com/${encodeURIComponent(c.instagram.replace(/^@|^.*instagram\.com\/|\/$/g, ''))}" target="_blank" rel="noopener">Instagram</a>` : ''}</p>
   ${SOLO_CARTA && M.abierto && c.pedidosWeb === 'si' ? `<p style="margin-top:1rem"><a href="${esc(enlace(false))}">Hacer un pedido desde el celular</a></p>` : ''}</section></div>
-  ${carrito.length && puedePedir() ? `<div class="pie-pedido"><button class="pri" data-ver><span>Ver pedido</span><span class="num">${plata(suma())}</span></button></div>` : ''}`;
+  ${carrito.length && puedePedir() ? `<div class="pie-pedido"><button class="cta" data-ver><span>Ver pedido</span><span class="num">${plata(suma())}</span></button></div>` : ''}`;
   scrollTo({ top: y, behavior: 'instant' }); if ($('.chips')) $('.chips').scrollLeft = chips; ponerFotos(NEG);
 }
 function cambiar(id, m, signo) {
@@ -49,7 +48,7 @@ function verPedido() {
   <div id="envio"><label>Zona<select name="zona"><option value="">Elegí tu zona</option>${M.zonas.map(z => `<option value="${z.id}" ${z.id === d.zona ? 'selected' : ''}>${esc(z.nombre)} · ${z.costo ? plata(z.costo) : 'sin cargo'}${z.minimo ? ` (mínimo ${plata(z.minimo)})` : ''}</option>`).join('')}</select></label><label>Dirección<input name="direccion" maxlength="160" autocomplete="street-address" value="${esc(d.direccion)}" placeholder="Calle, número, piso y depto"></label></div>
   <label>¿Cómo vas a pagar?<select name="medio">${(c.medios || 'efectivo').split(',').filter(m => MEDIO[m] && m !== 'fiado').map(m => `<option value="${m}">${MEDIO[m]}</option>`).join('')}</select></label>
   <label>Aclaraciones <small>(opcional)</small><input name="nota" maxlength="200" placeholder="Ej.: pago con $20.000"></label>
-  <div class="total cond"><span>Total</span><span class="num" id="tot"></span></div><button class="pri ancho">Enviar pedido</button></form>`);
+  <div class="total cond"><span>Total</span><span class="num" id="tot"></span></div><button class="pri cta ancho">Enviar pedido</button></form>`);
   const f = $('form', dlg), zona = () => tipo === 'envio' ? M.zonas.find(z => z.id === f.zona.value) : null;
   const ver = () => {
     if (!carrito.length) return dlg.close();

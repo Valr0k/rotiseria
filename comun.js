@@ -18,15 +18,15 @@ async function servidorDemo() {
     codigoDemo = await (await fetch('Codigo.txt')).text();
   })();
   await demoListo;
-  let g = leerLocal('rot_demo') || demoMemoria;
+  let g = leerLocal('rot_demo2') || demoMemoria;
   const s = Demo.arrancar(codigoDemo, g);
-  if (!g) { Demo.sembrar(s); demoMemoria = s.m.E; guardarLocal('rot_demo', s.m.E); }
+  if (!g) { Demo.sembrar(s); demoMemoria = s.m.E; guardarLocal('rot_demo2', s.m.E); }
   return s;
 }
 async function llamar(accion, datos = {}) {
   const cuerpo = { accion, ...datos };
   let r;
-  if (ES_DEMO) { const s = await servidorDemo(); r = s.pedir(cuerpo); demoMemoria = s.m.E; if (!['leer', 'menu', 'fotos', 'seguimiento'].includes(accion)) guardarLocal('rot_demo', s.m.E); }
+  if (ES_DEMO) { const s = await servidorDemo(); r = s.pedir(cuerpo); demoMemoria = s.m.E; if (!['leer', 'menu', 'fotos', 'seguimiento'].includes(accion)) guardarLocal('rot_demo2', s.m.E); }
   else {
     let resp;
     const corte = new AbortController(), t = setTimeout(() => corte.abort(), 45000);
@@ -37,14 +37,27 @@ async function llamar(accion, datos = {}) {
   if (!r.ok) { const e = new Error(r.error || 'No se pudo completar.'); e.sesion = r.sesion; throw e; }
   return r;
 }
-function aplicarMarca(color) {
-  if (!/^#[0-9a-f]{6}$/i.test(color || '')) return;
-  const lum = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(x => x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
-  const l = lum(color), r = document.documentElement.style;
-  r.setProperty('--marca', color); r.setProperty('--sobre-marca', 1.05 / (l + .05) >= (l + .05) / .056 ? '#fff' : '#17211c');
-  r.setProperty('--marca-texto', 1.05 / (l + .05) >= 4.5 ? color : '#17211c');
-  const m = $('meta[name=theme-color]'); if (m) m.content = color;
+const PAPEL = { cadena: '#ffffff', parrilla: '#222629', fresca: '#ffffff' };
+const brillo = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(x => x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+const contraste = (a, b) => { const x = brillo(a), y = brillo(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+function aplicarMarca(c) {
+  const e = PAPEL[c.estilo] ? c.estilo : 'cadena', r = document.documentElement, color = c.color; r.dataset.estilo = e;
+  ['--marca', '--sobre-marca', '--marca-texto', '--cta', '--sobre-cta'].forEach(k => r.style.removeProperty(k));
+  if (c.usarColor === 'si' && /^#[0-9a-f]{6}$/i.test(color || '')) {
+    const sobre = contraste(color, '#ffffff') >= contraste(color, '#17211c') ? '#ffffff' : '#17211c';
+    r.style.setProperty('--marca', color); r.style.setProperty('--sobre-marca', sobre); r.style.setProperty('--cta', color); r.style.setProperty('--sobre-cta', sobre);
+    r.style.setProperty('--marca-texto', contraste(color, PAPEL[e]) >= 4.5 ? color : 'var(--tinta)');
+  }
+  const m = $('meta[name=theme-color]'); if (m) m.content = getComputedStyle(r).getPropertyValue(e === 'parrilla' ? '--lado' : '--marca').trim();
 }
+// Dibujo para los platos sin foto: el elegido o uno según el nombre
+const DIBUJOS = [['empanada', '🥟'], ['pizza|fugazz|muzza', '🍕'], ['hamburg', '🍔'], ['pancho', '🌭'], ['sandw|sanguch|lomito|chori', '🥪'], ['pollo|pata|muslo|pechuga|suprema|alita', '🍗'], ['papas|pure', '🍟'], ['tortilla|omelet|revuelto|huevo', '🍳'], ['tarta|quiche|pastel', '🥧'], ['ensalada|verdura', '🥗'], ['fideo|tallar|ñoqui|noqui|raviol|canelon|pasta|lasa', '🍝'], ['arroz|paella|risot', '🍚'], ['guiso|locro|lenteja|sopa|estofado|puchero', '🍲'], ['pescado|merluza|rabas|filet', '🐟'], ['asado|carne|bife|vacio|milanesa|matambre|costilla|cerdo|bondiola', '🥩'], ['gaseosa|coca|sprite|jugo|bebida', '🥤'], ['agua|soda', '💧'], ['cerveza', '🍺'], ['vino', '🍷'], ['flan|postre|budin|torta', '🍮'], ['helado', '🍨'], ['pan', '🥖']];
+const llano = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function dibujo(p) { // gana la palabra que aparece primero: «Pollo con papas» es pollo
+  if (p.dibujo) return p.dibujo; let mejor = '🍽️', donde = 1e9;
+  DIBUJOS.forEach(d => { const k = llano(p.nombre).search(new RegExp('\\b(' + d[0] + ')')); if (k >= 0 && k < donde) { donde = k; mejor = d[1]; } }); return mejor;
+}
+const imagen = (p, clase = '') => p.foto ? `<img class="${clase}" data-foto="${p.foto}" alt="">` : `<span class="dib ${clase}" aria-hidden="true">${esc(dibujo(p))}</span>`;
 const fotosMem = {};
 async function ponerFotos(negocio, raiz = document) {
   const imgs = $$('img[data-foto]:not([src])', raiz), poner = () => imgs.forEach(i => { const f = fotosMem[i.dataset.foto]; if (f) { i.src = f; i.classList.add('lista'); } });

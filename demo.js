@@ -31,7 +31,7 @@
     function Hoja(d) { this.d = d; }
     Hoja.prototype = {
       getLastRow: function () { return this.d.f.length; }, getLastColumn: function () { return (this.d.f[0] || []).length; },
-      getMaxRows: function () { return this.d.max; }, insertRowsAfter: function (x, n) { this.d.max += n; },
+      getMaxRows: function () { return this.d.max; }, getMaxColumns: function () { return this.d.maxC || 26; }, insertColumnsAfter: function (x, n) { this.d.maxC = (this.d.maxC || 26) + n; }, insertRowsAfter: function (x, n) { this.d.max += n; },
       deleteRow: function (n) { this.d.f.splice(n - 1, 1); }, setFrozenRows: function () {}, hideSheet: function () {}, getName: function () { return this.d.n; },
       getRange: function (r, c, nr, nc) {
         var f = this.d.f, max = this.d.max; if (r + nr - 1 > max) throw new Error('Fuera de la hoja');
@@ -59,7 +59,7 @@
       CacheService: { getScriptCache: function () { return {
         get: function (k) { return cache[k] && cache[k].t > Date.now() + reloj.corre ? cache[k].v : null; }, put: function (k, v, s) { if (v.length > 100000) throw new Error('Muy grande'); cache[k] = { v: v, t: Date.now() + reloj.corre + s * 1000 }; },
         remove: function (k) { delete cache[k]; }, removeAll: function (l) { l.forEach(function (k) { delete cache[k]; }); } }; } },
-      LockService: { getScriptLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; } },
+      LockService: { getUserLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; }, getScriptLock: function () { return { waitLock: function () {}, releaseLock: function () {} }; } },
       ContentService: { MimeType: { JSON: 'json' }, createTextOutput: function (t) { return { t: t, setMimeType: function () { return this; } }; } },
       Utilities: {
         Charset: { UTF_8: 'utf8' }, getUuid: function () { return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return Math.floor(Math.random() * 16).toString(16); }); },
@@ -86,14 +86,17 @@
     var pase = p({ accion: 'entrar', negocio: 'demo', clave: 'demo1234' }).pase;
     function a(accion, d) { return p(Object.assign({ accion: accion, pase: pase }, d)); }
     a('guardarConfig', { datos: { direccion: 'Av. Siempreviva 742', aviso: 'Domingos: encargá tu pollo antes de las 12', conEnvio: 'si', medios: 'efectivo,transferencia,mercadopago', alias: 'demo.laesquina', demora: '30 a 45 minutos' } });
-    var ins = {}; [['Pollos', 'unidad', 14, 4], ['Papas', 'kg', 25, 8], ['Milanesas', 'unidad', 30, 10], ['Tapas de empanada', 'unidad', 20, 36]].forEach(function (i) { ins[i[0]] = a('guardar', { que: 'insumos', datos: { nombre: i[0], unidad: i[1], stock: i[2], minimo: i[3] } }).id; });
+    var ins = {}; [['Pollos', 'unidad', 14, 4], ['Papas', 'kg', 25, 8], ['Milanesas', 'unidad', 30, 10], ['Tapas de empanada', 'unidad', 20, 36], ['Pata y muslo', 'unidad', 5, 4], ['Pechuga', 'unidad', 6, 4]].forEach(function (i) { ins[i[0]] = a('guardar', { que: 'insumos', datos: { nombre: i[0], unidad: i[1], stock: i[2], minimo: i[3] } }).id; });
+    function trae(n, l) { a('guardar', { que: 'presentaciones', datos: { nombre: n, contenido: JSON.stringify(l.map(function (r) { return { i: ins[r[0]], c: r[1] }; })) } }); }
+    trae('Pollo entero para trozar', [['Pata y muslo', 2], ['Pechuga', 2]]); trae('Cajón de pollos', [['Pollos', 10]]); trae('Bolsa de papas', [['Papas', 20]]);
     var cat = {}; a('leer', {}).categorias.forEach(function (c) { cat[c.nombre] = c.id; });
     [['Pollos', 'Pollo al spiedo', 'Con limón y provenzal', 'unidad', 16500, 9000, 0, [['Pollos', 1]]], ['Pollos', 'Pollo con papas', 'Pollo entero y papas fritas para 4', 'unidad', 23500, 12800, 21900, [['Pollos', 1], ['Papas', 1]]],
+      ['Pollos', 'Pata y muslo con papas', 'Porción individual', 'porcion', 8900, 0, 0, [['Pata y muslo', 1], ['Papas', 0.3]]], ['Pollos', 'Suprema grillada', 'Con ensalada', 'porcion', 9400, 0, 0, [['Pechuga', 1]]],
       ['Minutas', 'Milanesa napolitana', 'Con papas fritas', 'porcion', 11800, 0, 0, [['Milanesas', 1], ['Papas', 0.3]]], ['Minutas', 'Tortilla de papas', 'Sale jugosa. Avisanos si la querés cocida', 'unidad', 9800, 5400, 0, [['Papas', 0.8]]],
       ['Guarniciones', 'Papas fritas', '', 'porcion', 5200, 0, 0, [['Papas', 0.4]]], ['Guarniciones', 'Ensalada rusa', '', 'kg', 9600, 0, 0, []],
       ['Empanadas', 'Empanadas de carne', 'Cortada a cuchillo', 'docena', 18000, 9500, 0, [['Tapas de empanada', 12]]], ['Empanadas', 'Empanada suelta', 'Carne, pollo, jamón y queso o humita', 'unidad', 1700, 0, 0, [['Tapas de empanada', 1]]],
       ['Bebidas', 'Gaseosa 1,5 L', '', 'unidad', 4200, 0, 0, []], ['Bebidas', 'Agua 500 ml', '', 'unidad', 1800, 0, 0, []]
-    ].forEach(function (x, i) { a('guardar', { que: 'platos', datos: { categoria: cat[x[0]], nombre: x[1], descripcion: x[2], modo: x[3], precio: x[4], media: x[5], promo: x[6], orden: i + 1, agotado: x[1] === 'Ensalada rusa', receta: JSON.stringify(x[7].map(function (r) { return { i: ins[r[0]], c: r[1] }; })) } }); });
+    ].forEach(function (x, i) { a('guardar', { que: 'platos', datos: { categoria: cat[x[0]], nombre: x[1], descripcion: x[2], modo: x[3], precio: x[4], media: x[5], promo: x[6], orden: i + 1, agotado: x[1] === 'Ensalada rusa', destacado: x[1] === 'Pollo con papas' || x[1] === 'Empanadas de carne', receta: JSON.stringify(x[7].map(function (r) { return { i: ins[r[0]], c: r[1] }; })) } }); });
     var z = a('guardar', { que: 'zonas', datos: { nombre: 'Hasta 10 cuadras', costo: 1500, minimo: 0 } }).id; a('guardar', { que: 'zonas', datos: { nombre: 'Barrio norte', costo: 2800, minimo: 15000 } });
     var cli = a('guardar', { que: 'clientes', datos: { nombre: 'Marta (vecina)', telefono: '11 5555 0101', direccion: 'Mitre 120' } }).id;
     a('empleadoGuardar', { nombre: 'Lucía', clave: 'lucia1234' });

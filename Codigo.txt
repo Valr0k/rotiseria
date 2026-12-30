@@ -12,8 +12,10 @@ var MODOS = ['unidad', 'porcion', 'kg', 'docena'];
 var HOJAS = {
   Config: ['id', 'valor'],
   Categorias: ['id', 'nombre', 'orden'],
-  Platos: ['id', 'categoria', 'nombre', 'descripcion', 'modo', 'precio', 'media', 'promo', 'foto', 'agotado', 'oculto', 'orden', 'receta'],
+  Platos: ['id', 'categoria', 'nombre', 'descripcion', 'modo', 'precio', 'media', 'promo', 'foto', 'agotado', 'oculto', 'orden', 'receta', 'dibujo', 'destacado'],
   Insumos: ['id', 'nombre', 'unidad', 'stock', 'minimo'],
+  Presentaciones: ['id', 'nombre', 'contenido'],
+  Stock: ['id', 'fecha', 'tipo', 'detalle', 'usuario'],
   Zonas: ['id', 'nombre', 'costo', 'minimo'],
   Clientes: ['id', 'nombre', 'telefono', 'direccion', 'nota'],
   Pedidos: ['id', 'numero', 'fecha', 'origen', 'tipo', 'estado', 'cliente', 'telefono', 'direccion', 'zona', 'detalle', 'subtotal',
@@ -33,14 +35,17 @@ var NUMERICAS = ['orden', 'precio', 'media', 'promo', 'stock', 'minimo', 'costo'
 // Lo que se puede editar desde la pantalla y quién puede hacerlo. t: texto, n: número, b: sí/no
 var EDITABLES = {
   categorias: { hoja: 'Categorias', campos: { nombre: 't60', orden: 'n' } },
-  platos: { hoja: 'Platos', campos: { categoria: 't50', nombre: 't80', descripcion: 't300', modo: 't10', precio: 'n', media: 'n', promo: 'n', foto: 't50', agotado: 'b', oculto: 'b', orden: 'n', receta: 't3000' } },
+  platos: { hoja: 'Platos', campos: { categoria: 't50', nombre: 't80', descripcion: 't300', modo: 't10', precio: 'n', media: 'n', promo: 'n', foto: 't50', agotado: 'b', oculto: 'b', orden: 'n', receta: 't3000', dibujo: 't8', destacado: 'b' } },
+  presentaciones: { hoja: 'Presentaciones', campos: { nombre: 't60', contenido: 't3000' } },
   insumos: { hoja: 'Insumos', campos: { nombre: 't60', unidad: 't20', stock: 'z', minimo: 'n' } },
   zonas: { hoja: 'Zonas', campos: { nombre: 't60', costo: 'n', minimo: 'n' } },
   clientes: { hoja: 'Clientes', empleado: true, campos: { nombre: 't80', telefono: 't30', direccion: 't120', nota: 't200' } }
 };
 var CONFIG_CAMPOS = { nombre: 60, color: 7, logo: 50, whatsapp: 20, direccion: 120, instagram: 60, aviso: 200, horarios: 600, pedidosWeb: 2,
-  retiro: 2, conEnvio: 2, medios: 80, alias: 80, demora: 40, agotarSinStock: 2, anchoTicket: 2, comandaAuto: 2, pieTicket: 120 };
-var CONFIG_INICIAL = { color: '#1F4D3A', horarios: '{}', pedidosWeb: 'si', retiro: 'si', conEnvio: 'no', medios: 'efectivo,transferencia',
+  retiro: 2, conEnvio: 2, medios: 80, alias: 80, demora: 40, agotarSinStock: 2, anchoTicket: 2, comandaAuto: 2, pieTicket: 120, estilo: 10, usarColor: 2, teleSegundos: 3, teleTexto: 100 };
+var ESTILOS = ['cadena', 'parrilla', 'fresca'];
+var VERSION = '2'; // sube cuando cambian las hojas: las planillas ya creadas se completan solas
+var CONFIG_INICIAL = { estilo: 'cadena', usarColor: 'no', teleSegundos: '10', color: '#1F4D3A', horarios: '{}', pedidosWeb: 'si', retiro: 'si', conEnvio: 'no', medios: 'efectivo,transferencia',
   agotarSinStock: 'si', anchoTicket: '80', comandaAuto: 'si', pieTicket: '¡Gracias por tu compra!' };
 
 /* ---------- Entrada ---------- */
@@ -86,6 +91,9 @@ var PRIVADAS = {
   leer: { f: leer_ },
   guardar: { f: guardar_, escribe: true }, borrar: { f: borrar_, escribe: true, dueno: true },
   platoAgotado: { f: platoAgotado_, escribe: true }, insumoMover: { f: insumoMover_, escribe: true },
+  comprar: { f: comprar_, escribe: true }, contarStock: { f: contarStock_, escribe: true },
+  cargaRapida: { f: cargaRapida_, escribe: true, dueno: true }, platosVarios: { f: platosVarios_, escribe: true, dueno: true },
+  ordenarCategorias: { f: ordenarCategorias_, escribe: true, dueno: true },
   aumentar: { f: aumentar_, escribe: true, dueno: true },
   subirFoto: { f: subirFoto_, escribe: true, dueno: true }, guardarConfig: { f: guardarConfig_, escribe: true, dueno: true },
   pedidoCrear: { f: pedidoCrear_, escribe: true }, pedidoEditar: { f: pedidoEditar_, escribe: true },
@@ -175,7 +183,25 @@ function negocio_(id) {
   return n;
 }
 function olvidarNegocio_(id) { CacheService.getScriptCache().removeAll(['neg_' + id, 'menu_' + id, 'ver_' + id]); }
-function planilla_(n) { return SpreadsheetApp.openById(n.planilla); }
+function planilla_(n) {
+  var ss = SpreadsheetApp.openById(n.planilla), pr = PropertiesService.getScriptProperties(), k = 'hojas_' + n.id;
+  if (pr.getProperty(k) === VERSION) return ss;
+  var candado = LockService.getUserLock(); // distinto del candado de escritura, que puede estar tomado por este mismo pedido
+  try { candado.waitLock(20000); } catch (x) { throw error_('Estamos actualizando tu planilla. Probá de nuevo en unos segundos.'); }
+  try {
+    if (pr.getProperty(k) !== VERSION) {
+      Object.keys(HOJAS).forEach(function (h) {
+        var sh = ss.getSheetByName(h) || ss.insertSheet(h), ancho = sh.getLastColumn(), hay = ancho ? titulos_(sh) : [];
+        var faltan = HOJAS[h].filter(function (c) { return hay.indexOf(c) < 0; });
+        if (!faltan.length) return;
+        if (ancho + faltan.length > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), ancho + faltan.length - sh.getMaxColumns());
+        sh.getRange(1, ancho + 1, 1, faltan.length).setValues([faltan]).setFontWeight('bold'); sh.setFrozenRows(1);
+      });
+      SpreadsheetApp.flush(); pr.setProperty(k, VERSION);
+    }
+  } finally { candado.releaseLock(); }
+  return ss;
+}
 
 /* ---------- Claves y sesiones ---------- */
 function firmar_(t) { return hmac_(t, PropertiesService.getScriptProperties().getProperty('SECRETO')); }
@@ -290,6 +316,25 @@ function poner_(ss, nombre, o) {
   r.setValues([cols.map(function (c) { return celda_(o[c], c); })]);
   return o;
 }
+// Agrega muchas filas de una vez
+function agregar_(ss, nombre, lista) {
+  if (!lista.length) return;
+  var sh = hoja_(ss, nombre), cols = titulos_(sh), f = sh.getLastRow() + 1, falta = f + lista.length - 1 - sh.getMaxRows();
+  if (falta > 0) sh.insertRowsAfter(sh.getMaxRows(), falta + 100);
+  var r = sh.getRange(f, 1, lista.length, cols.length);
+  r.setNumberFormats(lista.map(function () { return cols.map(function (c) { return NUMERICAS.indexOf(c) >= 0 ? '0.###' : '@'; }); }));
+  r.setValues(lista.map(function (o) { return cols.map(function (c) { return celda_(o[c], c); }); }));
+}
+// Cambia algunas columnas de muchas filas: cambios = { id: { columna: valor } }
+function cambiar_(ss, nombre, cambios, campos) {
+  var sh = hoja_(ss, nombre), cols = titulos_(sh), n = sh.getLastRow() - 1; if (n < 1) return;
+  var ids = sh.getRange(2, cols.indexOf('id') + 1, n, 1).getValues();
+  campos.forEach(function (k) {
+    var rg = sh.getRange(2, cols.indexOf(k) + 1, n, 1), toco = false;
+    var v = rg.getValues().map(function (f, i) { var c = cambios[desdeCelda_(ids[i][0], 'id')]; if (c && c[k] !== undefined) { toco = true; return [celda_(c[k], k)]; } return [celda_(desdeCelda_(f[0], k), k)]; });
+    if (toco) rg.setValues(v);
+  });
+}
 function quitar_(ss, nombre, id) { var sh = hoja_(ss, nombre), f = filaDe_(sh, titulos_(sh), id); if (f) sh.deleteRow(f); }
 function config_(ss) { var c = {}; tabla_(ss, 'Config').forEach(function (x) { c[x.id] = x.valor; }); return c; }
 function json_(t, defecto) { try { return JSON.parse(t) || defecto; } catch (e) { return defecto; } }
@@ -305,12 +350,13 @@ function leer_(p, s) {
   var saldos = {};
   tabla_(ss, 'Movimientos').forEach(function (m) { saldos[m.clienteId] = redondo_((saldos[m.clienteId] || 0) + (m.tipo === 'fiado' ? m.monto : -m.monto)); });
   var r = {
-    version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
-    categorias: porOrden_(tabla_(ss, 'Categorias')), platos: porOrden_(tabla_(ss, 'Platos')), insumos: tabla_(ss, 'Insumos'), zonas: tabla_(ss, 'Zonas'),
+    servidor: 2, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
+    categorias: porOrden_(tabla_(ss, 'Categorias')), platos: porOrden_(tabla_(ss, 'Platos')), insumos: tabla_(ss, 'Insumos'), presentaciones: tabla_(ss, 'Presentaciones'), zonas: tabla_(ss, 'Zonas'),
     clientes: tabla_(ss, 'Clientes').map(function (x) { x.saldo = saldos[x.id] || 0; return x; }),
     pedidos: pedidos.filter(function (x) { return x.fecha >= limite || (x.estado !== 'entregado' && x.estado !== 'cancelado') || (!x.pagado && x.estado !== 'cancelado'); }).map(paraPantalla_)
   };
   if (dueno) {
+    r.stock = tabla_(ss, 'Stock', 30).reverse();
     r.caja = caja_(ss, pedidos);
     r.cierres = tabla_(ss, 'Cierres', 20).reverse();
     r.gastos = tabla_(ss, 'Gastos', 60).reverse();
@@ -343,17 +389,106 @@ function guardar_(p, s) {
     if (!(o.precio > 0)) throw error_('Falta el precio.');
     if (o.promo && o.promo >= o.precio) throw error_('El precio de promo tiene que ser menor al precio normal.');
     if (!buscar_(ss, 'Categorias', o.categoria)) throw error_('Elegí una categoría.');
-    o.receta = JSON.stringify(json_(o.receta, []).slice(0, 30).map(function (r) { return { i: String(r.i), c: numero_(r.c) }; }).filter(function (r) { return r.c > 0; }));
+    o.receta = listaInsumos_(ss, o.receta);
     if (fotoAnterior && fotoAnterior !== o.foto) quitar_(ss, 'Fotos', fotoAnterior);
+  }
+  if (p.que === 'presentaciones') { o.contenido = listaInsumos_(ss, o.contenido); if (o.contenido === '[]') throw error_('Poné qué trae.'); }
+  if (p.que === 'insumos' || p.que === 'presentaciones') {
+    var igual = clave_(o.nombre);
+    if (tabla_(ss, 'Insumos').concat(tabla_(ss, 'Presentaciones')).some(function (y) { return y.id !== o.id && clave_(y.nombre) === igual; })) throw error_('Ya hay algo cargado con el nombre «' + o.nombre + '».');
   }
   poner_(ss, d.hoja, o);
   return { id: o.id };
+}
+function clave_(t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]+/g, ' ').trim(); }
+// Lista de insumos con cantidad: [{ i: id, c: cantidad }]
+function listaInsumos_(ss, t) {
+  var hay = mapaStock_(ss);
+  return JSON.stringify(json_(t, []).slice(0, 30).map(function (r) { return { i: String(r.i), c: Math.round(numero_(r.c) * 1000) / 1000 }; }).filter(function (r) { return r.c > 0 && hay[r.i]; }));
+}
+function anotarStock_(ss, tipo, detalle, s, id) { poner_(ss, 'Stock', { id: id || nuevoId_(), fecha: ahora_(), tipo: tipo, detalle: detalle.slice(0, 1000), usuario: s.nombre }); }
+
+/* Compra: 5 pata y muslo suma 5. Una presentación (pollo entero, cajón, bolsa) se reparte en lo que trae. */
+function comprar_(p, s) {
+  var ss = planilla_(s.negocio), id = idPedido_(p.id);
+  if (buscar_(ss, 'Stock', id)) return {}; // reintento: no se suma dos veces
+  var ins = mapaStock_(ss), pres = {}, suma = {}, dicho = [];
+  tabla_(ss, 'Presentaciones').forEach(function (x) { pres[x.id] = x; });
+  (Array.isArray(p.items) ? p.items : []).slice(0, 60).forEach(function (x) {
+    var c = numero_(x.c); if (!(c > 0) || c > 1e6) throw error_('Revisá las cantidades.');
+    if (x.p) {
+      if (!pres[x.p]) throw error_('Eso ya no está cargado. Actualizá la pantalla.');
+      json_(pres[x.p].contenido, []).forEach(function (r) { suma[r.i] = (suma[r.i] || 0) + r.c * c; }); dicho.push(c + ' ' + pres[x.p].nombre);
+    } else {
+      if (!ins[x.i]) throw error_('Ese insumo ya no existe. Actualizá la pantalla.');
+      suma[x.i] = (suma[x.i] || 0) + c; dicho.push(c + ' ' + ins[x.i].nombre);
+    }
+  });
+  if (!dicho.length) throw error_('Poné qué compraste.');
+  var pago = numero_(p.pago);
+  if (pago) {
+    if (s.rol !== 'dueno') throw error_('El gasto lo anota el dueño.');
+    monto_(pago); if (MEDIOS.indexOf(p.medio) < 0 || p.medio === 'fiado') throw error_('Elegí cómo pagaste.');
+  }
+  moverStock_(ss, suma, 1);
+  anotarStock_(ss, 'compra', dicho.join(' · '), s, id);
+  if (pago) poner_(ss, 'Gastos', { id: nuevoId_(), fecha: ahora_(), tipo: 'gasto', concepto: ('Compra: ' + dicho.join(', ')).slice(0, 100), monto: monto_(pago), medio: p.medio, usuario: s.nombre });
+}
+function contarStock_(p, s) {
+  var ss = planilla_(s.negocio), ins = mapaStock_(ss), cambios = {}, dicho = [];
+  (Array.isArray(p.items) ? p.items : []).forEach(function (x) {
+    var o = ins[x.i], n = Math.round(numero_(x.c) * 1000) / 1000; if (!o) return;
+    if (n < 0 || n > 1e6) throw error_('Revisá las cantidades.');
+    if (n !== o.stock) { cambios[o.id] = { stock: n }; dicho.push(o.nombre + ': ' + o.stock + ' → ' + n); }
+  });
+  if (!dicho.length) return {};
+  cambiar_(ss, 'Insumos', cambios, ['stock']); anotarStock_(ss, 'conteo', dicho.join(' · '), s);
+}
+
+/* Carga rápida: categorías y platos desde una lista. Si el plato ya existe, le cambia el precio. */
+function cargaRapida_(p, s) {
+  var ss = planilla_(s.negocio), cats = tabla_(ss, 'Categorias'), platos = tabla_(ss, 'Platos'), lista = Array.isArray(p.platos) ? p.platos : [];
+  if (!lista.length) throw error_('No hay platos para cargar.');
+  if (lista.length > 300) throw error_('Cargá hasta 300 platos por vez.');
+  var catNuevas = [], nuevos = [], cambios = {}, cambiados = 0, orden = platos.reduce(function (m, x) { return Math.max(m, x.orden); }, 0), ordenCat = cats.reduce(function (m, x) { return Math.max(m, x.orden); }, 0);
+  lista.forEach(function (x) {
+    var nombre = texto_(x.nombre, 80), precio = redondo_(numero_(x.precio)), media = redondo_(numero_(x.media)), cn = texto_(x.categoria, 60) || 'Otros', k = clave_(nombre);
+    if (!nombre || !(precio > 0) || precio > 1e9 || media < 0 || media > 1e9) throw error_('Revisá el renglón «' + (nombre || 'sin nombre') + '».');
+    var cat = cats.filter(function (c) { return clave_(c.nombre) === clave_(cn); })[0];
+    if (!cat) { cat = { id: nuevoId_(), nombre: cn, orden: ++ordenCat }; cats.push(cat); catNuevas.push(cat); }
+    if (nuevos.some(function (y) { return clave_(y.nombre) === k && y.categoria === cat.id; })) return;
+    var ya = platos.filter(function (y) { return clave_(y.nombre) === k && y.categoria === cat.id; })[0] || platos.filter(function (y) { return clave_(y.nombre) === k; })[0];
+    if (ya) { var c = { precio: precio }; if (media) c.media = media; if (ya.promo >= precio) c.promo = 0; cambios[ya.id] = c; cambiados++; }
+    else nuevos.push({ id: nuevoId_(), categoria: cat.id, nombre: nombre, descripcion: texto_(x.descripcion, 300), modo: MODOS.indexOf(x.modo) >= 0 ? x.modo : 'unidad', precio: precio, media: media, orden: ++orden, receta: '[]' });
+  });
+  agregar_(ss, 'Categorias', catNuevas); agregar_(ss, 'Platos', nuevos);
+  if (cambiados) cambiar_(ss, 'Platos', cambios, ['precio', 'media', 'promo']);
+  return { nuevos: nuevos.length, cambiados: cambiados, categorias: catNuevas.length };
+}
+function platosVarios_(p, s) {
+  var ss = planilla_(s.negocio), hay = {}, cambios = {}, n = 0;
+  tabla_(ss, 'Platos').forEach(function (x) { hay[x.id] = x; });
+  (Array.isArray(p.platos) ? p.platos : []).slice(0, 1000).forEach(function (x) {
+    var o = hay[x.id]; if (!o) return;
+    var c = { nombre: texto_(x.nombre, 80), precio: redondo_(numero_(x.precio)), media: redondo_(numero_(x.media)), promo: redondo_(numero_(x.promo)) };
+    if (!c.nombre) throw error_('Hay un plato sin nombre.');
+    if (!(c.precio > 0) || c.precio > 1e9 || c.media < 0 || c.promo < 0) throw error_('Revisá el precio de ' + c.nombre + '.');
+    if (c.promo && c.promo >= c.precio) throw error_('La promo de ' + c.nombre + ' tiene que ser menor al precio normal.');
+    cambios[o.id] = c; n++;
+  });
+  if (n) cambiar_(ss, 'Platos', cambios, ['nombre', 'precio', 'media', 'promo']);
+  return { cantidad: n };
+}
+function ordenarCategorias_(p, s) {
+  var c = {}; (Array.isArray(p.ids) ? p.ids : []).slice(0, 200).forEach(function (id, i) { c[String(id)] = { orden: i + 1 }; });
+  cambiar_(planilla_(s.negocio), 'Categorias', c, ['orden']);
 }
 function borrar_(p, s) {
   var d = Object.prototype.hasOwnProperty.call(EDITABLES, p.que) ? EDITABLES[p.que] : null, ss = planilla_(s.negocio);
   if (!d) throw error_('No se puede borrar eso.');
   if (p.que === 'categorias' && tabla_(ss, 'Platos').some(function (x) { return x.categoria === p.id; })) throw error_('Esa categoría tiene platos. Movelos o borralos primero.');
   if (p.que === 'insumos' && tabla_(ss, 'Platos').some(function (x) { return x.receta.indexOf('"' + p.id + '"') >= 0; })) throw error_('Hay platos que usan ese insumo. Sacalo de esos platos primero.');
+  if (p.que === 'insumos' && tabla_(ss, 'Presentaciones').some(function (x) { return x.contenido.indexOf('"' + p.id + '"') >= 0; })) throw error_('Ese insumo está dentro de algo que comprás armado. Sacalo de ahí primero.');
   if (p.que === 'clientes' && tabla_(ss, 'Movimientos').some(function (x) { return x.clienteId === p.id; })) throw error_('Ese cliente tiene movimientos de cuenta, no se puede borrar.');
   if (p.que === 'platos') { var o = buscar_(ss, 'Platos', p.id); if (o && o.foto) quitar_(ss, 'Fotos', o.foto); }
   quitar_(ss, d.hoja, p.id);
@@ -368,6 +503,7 @@ function insumoMover_(p, s) {
   if (!o) throw error_('Ese insumo ya no existe.');
   if (!c || Math.abs(c) > 1e6) throw error_('Poné una cantidad.');
   o.stock = Math.round((o.stock + c) * 1000) / 1000; poner_(ss, 'Insumos', o);
+  anotarStock_(ss, c > 0 ? 'ingreso' : 'merma', Math.abs(c) + ' ' + o.nombre, s);
 }
 function aumentar_(p, s) {
   var pct = numero_(p.porcentaje), r = numero_(p.redondeo) || 1;
@@ -412,6 +548,8 @@ function guardarConfig_(p, s) {
     var v = texto_(x[k], CONFIG_CAMPOS[k]);
     if (k === 'nombre' && !v) throw error_('Falta el nombre del negocio.');
     if (k === 'color' && !/^#[0-9a-f]{6}$/i.test(v)) throw error_('Color inválido.');
+    if (k === 'estilo' && ESTILOS.indexOf(v) < 0) throw error_('Elegí un estilo.');
+    if (k === 'teleSegundos') v = String(Math.min(60, Math.max(5, Math.round(numero_(v)) || 10)));
     if (k === 'whatsapp') v = v.replace(/\D/g, '');
     if (k === 'horarios') {
       var h = json_(v, {}), limpio = {};
@@ -445,12 +583,12 @@ function menuPublico_(p) {
   if (!m) {
     var ss = planilla_(n), cf = config_(ss), platos = porOrden_(tabla_(ss, 'Platos')).filter(function (x) { return !x.oculto; }), stock = mapaStock_(ss);
     var publico = {};
-    ['nombre', 'color', 'logo', 'whatsapp', 'direccion', 'instagram', 'aviso', 'horarios', 'pedidosWeb', 'retiro', 'conEnvio', 'medios', 'demora'].forEach(function (k) { publico[k] = cf[k] || ''; });
+    ['nombre', 'color', 'logo', 'whatsapp', 'direccion', 'instagram', 'aviso', 'horarios', 'pedidosWeb', 'retiro', 'conEnvio', 'medios', 'demora', 'estilo', 'usarColor', 'teleSegundos', 'teleTexto'].forEach(function (k) { publico[k] = cf[k] || ''; });
     m = {
       config: publico, categorias: porOrden_(tabla_(ss, 'Categorias')).filter(function (x) { return platos.some(function (y) { return y.categoria === x.id; }); }),
       zonas: tabla_(ss, 'Zonas').map(function (z) { return { id: z.id, nombre: z.nombre, costo: z.costo, minimo: z.minimo }; }),
       platos: platos.map(function (x) {
-        return { id: x.id, categoria: x.categoria, nombre: x.nombre, descripcion: x.descripcion, modo: x.modo, precio: x.precio, media: x.media, promo: x.promo, foto: x.foto, agotado: agotado_(x, cf, stock) };
+        return { id: x.id, categoria: x.categoria, nombre: x.nombre, descripcion: x.descripcion, modo: x.modo, precio: x.precio, media: x.media, promo: x.promo, foto: x.foto, dibujo: x.dibujo, destacado: !!x.destacado, agotado: agotado_(x, cf, stock) };
       })
     };
     try { c.put('menu_' + n.id, JSON.stringify(m), 180); } catch (e) { /* menú muy grande: se lee siempre de la planilla */ }
