@@ -37,7 +37,7 @@ async function llamar(accion, datos = {}) {
   if (!r.ok) { const e = new Error(r.error || 'No se pudo completar.'); e.sesion = r.sesion; throw e; }
   return r;
 }
-const PAPEL = { cadena: '#ffffff', parrilla: '#222629', fresca: '#ffffff' };
+const PAPEL = { cadena: '#fffaf3', clasica: '#ffffff', parrilla: '#222629', fresca: '#ffffff' };
 const brillo = c => { const v = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(x => x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
 const contraste = (a, b) => { const x = brillo(a), y = brillo(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
 function aplicarMarca(c) {
@@ -48,17 +48,10 @@ function aplicarMarca(c) {
     r.style.setProperty('--marca', color); r.style.setProperty('--sobre-marca', sobre); r.style.setProperty('--cta', color); r.style.setProperty('--sobre-cta', sobre);
     r.style.setProperty('--marca-texto', contraste(color, PAPEL[e]) >= 4.5 ? color : 'var(--tinta)');
   }
-  const m = $('meta[name=theme-color]'); if (m) m.content = getComputedStyle(r).getPropertyValue(e === 'parrilla' ? '--lado' : '--marca').trim();
+  const m = $('meta[name=theme-color]'); if (m) m.content = getComputedStyle(r).getPropertyValue('--marca').trim();
 }
-// Dibujo para los platos sin foto: el elegido o uno según el nombre. Archivos en /comida
-const DIBUJOS = [['empanada', 'empanada'], ['pizza|fugazz|muzza', 'pizza'], ['hamburg', 'hambur'], ['pancho|chori', 'pancho'], ['sandw|sanguch|lomito|tostado', 'sandwich'], ['wrap|burrito', 'wrap'], ['pollo', 'pollo'], ['pata|muslo|alita', 'pata'], ['pechuga|suprema|pollo al verdeo', 'medpollo'], ['suprema.*napolitana|milanesa.*napolitana|matambre a la pizza', 'milanapo'], ['milanesa|mila', 'mila'], ['papas al horno|papas noisette', 'papa'], ['papas', 'papas'], ['pure', 'pure'], ['ensalada rusa', 'rusa'], ['ensalada de frutas', 'frutas'], ['ensalada', 'ensalada'], ['verdura|zapallito|calabaza|berenjena', 'verdura'], ['tortilla|omelet', 'tortilla'], ['revuelto|huevo', 'huevo'], ['tarta|quiche', 'tarta'], ['pastel', 'pastel'], ['noqui|raviol|sorrentin', 'noquis'], ['canelon', 'canelon'], ['lasa', 'lasagna'], ['fideo|tallar|pasta|spag', 'fideos'], ['arroz con pollo|wok|paella|risot', 'wok'], ['arroz', 'arroz'], ['guiso|locro|lenteja|sopa|estofado|puchero|cazuela', 'guiso'], ['pescado|merluza|filet', 'pescado'], ['rabas|langostino|camaron', 'rabas'], ['albondiga', 'albondig'], ['matambre', 'matambre'], ['asado|costilla|costillita|parrillada|tira', 'asado'], ['carne|bife|vacio|cerdo|bondiola|entrana', 'bife'], ['panceta', 'panceta'], ['queso|picada', 'queso'], ['gaseosa|coca|sprite|fanta|pepsi', 'gaseosa'], ['agua|soda', 'agua'], ['jugo', 'jugo'], ['bebida', 'vaso'], ['cerveza', 'cerveza'], ['vino', 'vino'], ['flan|postre|budin', 'flan'], ['torta', 'torta'], ['helado', 'helado'], ['pan', 'pan']];
 const llano = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function dibujo(p) { // gana lo que aparece primero en el nombre y, si empatan, lo más específico
-  if (/^[a-z]{3,8}$/.test(p.dibujo || '')) return p.dibujo; let mejor = 'plato', donde = 1e9, largo = 0; const n = llano(p.nombre);
-  DIBUJOS.forEach(d => { const m = n.match(new RegExp('\\b(' + d[0] + ')')); if (m && (m.index < donde || (m.index === donde && m[0].length > largo))) { donde = m.index; largo = m[0].length; mejor = d[1]; } }); return mejor;
-}
-const dib = (k, clase = '') => `<span class="dib ${clase}" aria-hidden="true"><img src="comida/${esc(k)}.png" alt="" loading="lazy"></span>`;
-const imagen = (p, clase = '') => p.foto ? `<img class="${clase}" data-foto="${p.foto}" alt="">` : dib(dibujo(p), clase);
+const imagen = (p, clase = '') => p.foto ? `<img class="${clase}" data-foto="${p.foto}" alt="">` : ''; // solo fotos reales
 const fotosMem = {};
 async function ponerFotos(negocio, raiz = document) {
   const imgs = $$('img[data-foto]:not([src])', raiz), poner = () => imgs.forEach(i => { const f = fotosMem[i.dataset.foto]; if (f) { i.src = f; i.classList.add('lista'); } });

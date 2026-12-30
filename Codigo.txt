@@ -43,7 +43,7 @@ var EDITABLES = {
 };
 var CONFIG_CAMPOS = { nombre: 60, color: 7, logo: 50, whatsapp: 20, direccion: 120, instagram: 60, aviso: 200, horarios: 600, pedidosWeb: 2,
   retiro: 2, conEnvio: 2, medios: 80, alias: 80, demora: 40, agotarSinStock: 2, anchoTicket: 2, comandaAuto: 2, pieTicket: 120, estilo: 10, usarColor: 2, teleSegundos: 3, teleTexto: 100 };
-var ESTILOS = ['cadena', 'parrilla', 'fresca'];
+var ESTILOS = ['cadena', 'parrilla', 'fresca', 'clasica']; // cadena = Casera
 var VERSION = '2'; // sube cuando cambian las hojas: las planillas ya creadas se completan solas
 var CONFIG_INICIAL = { estilo: 'cadena', usarColor: 'no', teleSegundos: '10', color: '#1F4D3A', horarios: '{}', pedidosWeb: 'si', retiro: 'si', conEnvio: 'no', medios: 'efectivo,transferencia',
   agotarSinStock: 'si', anchoTicket: '80', comandaAuto: 'si', pieTicket: '¡Gracias por tu compra!' };
@@ -350,7 +350,7 @@ function leer_(p, s) {
   var saldos = {};
   tabla_(ss, 'Movimientos').forEach(function (m) { saldos[m.clienteId] = redondo_((saldos[m.clienteId] || 0) + (m.tipo === 'fiado' ? m.monto : -m.monto)); });
   var r = {
-    servidor: 3, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
+    servidor: 4, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
     categorias: porOrden_(tabla_(ss, 'Categorias')), platos: porOrden_(tabla_(ss, 'Platos')), insumos: tabla_(ss, 'Insumos'), presentaciones: tabla_(ss, 'Presentaciones'), zonas: tabla_(ss, 'Zonas'),
     clientes: tabla_(ss, 'Clientes').map(function (x) { x.saldo = saldos[x.id] || 0; return x; }),
     pedidos: pedidos.filter(function (x) { return x.fecha >= limite || (x.estado !== 'entregado' && x.estado !== 'cancelado') || (!x.pagado && x.estado !== 'cancelado'); }).map(paraPantalla_)
