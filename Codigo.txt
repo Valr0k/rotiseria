@@ -1,0 +1,675 @@
+/**
+ * ROTISERÍA — servidor (Google Apps Script)
+ * Una planilla maestra con los negocios y una planilla propia por negocio.
+ * Primera vez: ejecutar configurar() y cargar ADMIN_CLAVE en Propiedades del script.
+ */
+var ZONA_HORARIA = 'America/Argentina/Buenos_Aires';
+var DIAS_SESION = 30;
+var ESTADOS = ['nuevo', 'preparando', 'listo', 'camino', 'entregado', 'cancelado'];
+var MEDIOS = ['efectivo', 'transferencia', 'mercadopago', 'tarjeta', 'fiado'];
+var MODOS = ['unidad', 'porcion', 'kg', 'docena'];
+
+var HOJAS = {
+  Config: ['id', 'valor'],
+  Categorias: ['id', 'nombre', 'orden'],
+  Platos: ['id', 'categoria', 'nombre', 'descripcion', 'modo', 'precio', 'media', 'promo', 'foto', 'agotado', 'oculto', 'orden', 'receta'],
+  Insumos: ['id', 'nombre', 'unidad', 'stock', 'minimo'],
+  Zonas: ['id', 'nombre', 'costo', 'minimo'],
+  Clientes: ['id', 'nombre', 'telefono', 'direccion', 'nota'],
+  Pedidos: ['id', 'numero', 'fecha', 'origen', 'tipo', 'estado', 'cliente', 'telefono', 'direccion', 'zona', 'detalle', 'subtotal',
+    'envio', 'descuento', 'total', 'medio', 'pagado', 'pagadoEn', 'nota', 'clienteId', 'usuario', 'items', 'consumo'],
+  Movimientos: ['id', 'fecha', 'clienteId', 'tipo', 'monto', 'medio', 'nota', 'pedidoId', 'usuario'],
+  Gastos: ['id', 'fecha', 'tipo', 'concepto', 'monto', 'medio', 'usuario'],
+  Cierres: ['id', 'fecha', 'desde', 'fondo', 'ventas', 'cobros', 'aportes', 'salidas', 'esperado', 'contado', 'diferencia', 'deja', 'usuario'],
+  Fotos: ['id', 'datos']
+};
+var HOJAS_MAESTRA = {
+  Negocios: ['id', 'nombre', 'planilla', 'estado', 'creado', 'hash', 'sal'],
+  Empleados: ['id', 'negocio', 'nombre', 'hash', 'sal']
+};
+var NUMERICAS = ['orden', 'precio', 'media', 'promo', 'stock', 'minimo', 'costo', 'numero', 'subtotal', 'envio', 'descuento', 'total',
+  'monto', 'fondo', 'ventas', 'cobros', 'aportes', 'salidas', 'esperado', 'contado', 'diferencia', 'deja'];
+
+// Lo que se puede editar desde la pantalla y quién puede hacerlo. t: texto, n: número, b: sí/no
+var EDITABLES = {
+  categorias: { hoja: 'Categorias', campos: { nombre: 't60', orden: 'n' } },
+  platos: { hoja: 'Platos', campos: { categoria: 't50', nombre: 't80', descripcion: 't300', modo: 't10', precio: 'n', media: 'n', promo: 'n', foto: 't50', agotado: 'b', oculto: 'b', orden: 'n', receta: 't3000' } },
+  insumos: { hoja: 'Insumos', campos: { nombre: 't60', unidad: 't20', stock: 'z', minimo: 'n' } },
+  zonas: { hoja: 'Zonas', campos: { nombre: 't60', costo: 'n', minimo: 'n' } },
+  clientes: { hoja: 'Clientes', empleado: true, campos: { nombre: 't80', telefono: 't30', direccion: 't120', nota: 't200' } }
+};
+var CONFIG_CAMPOS = { nombre: 60, color: 7, logo: 50, whatsapp: 20, direccion: 120, instagram: 60, aviso: 200, horarios: 600, pedidosWeb: 2,
+  retiro: 2, conEnvio: 2, medios: 80, alias: 80, demora: 40, agotarSinStock: 2, anchoTicket: 2, comandaAuto: 2, pieTicket: 120 };
+var CONFIG_INICIAL = { color: '#1F4D3A', horarios: '{}', pedidosWeb: 'si', retiro: 'si', conEnvio: 'no', medios: 'efectivo,transferencia',
+  agotarSinStock: 'si', anchoTicket: '80', comandaAuto: 'si', pieTicket: '¡Gracias por tu compra!' };
+
+/* ---------- Entrada ---------- */
+function doGet() { return salida_({ ok: true, app: 'rotiseria' }); }
+
+function doPost(e) {
+  try {
+    var p = JSON.parse(e.postData.contents);
+    var accion = String(p.accion || '');
+    if (Object.prototype.hasOwnProperty.call(PUBLICAS, accion)) return salida_(ejecutar_(PUBLICAS[accion], p, null));
+    if (Object.prototype.hasOwnProperty.call(DE_ADMIN, accion)) { revisarAdmin_(p.clave); return salida_(ejecutar_(DE_ADMIN[accion], p, null)); }
+    if (Object.prototype.hasOwnProperty.call(PRIVADAS, accion)) {
+      var s = sesion_(p.pase), a = PRIVADAS[accion];
+      if (a.dueno && s.rol !== 'dueno') throw error_('Solo el dueño puede hacer esto.');
+      return salida_(ejecutar_(a, p, s));
+    }
+    throw error_('Acción desconocida.');
+  } catch (err) {
+    if (!err.usuario) console.error(err && err.stack || err);
+    return salida_({ ok: false, error: err.usuario ? err.message : 'No se pudo completar. Probá de nuevo.', sesion: err.sesion || undefined });
+  }
+}
+function ejecutar_(a, p, s) {
+  if (!a.escribe) return conOk_(a.f(p, s));
+  var candado = LockService.getScriptLock();
+  try { candado.waitLock(20000); } catch (x) { throw error_('Hay mucho movimiento. Probá de nuevo en unos segundos.'); }
+  try {
+    var r = a.f(p, s);
+    SpreadsheetApp.flush();
+    if (s) tocar_(s.negocio.id);
+    return conOk_(r);
+  } finally { candado.releaseLock(); }
+}
+function conOk_(r) { r = r || {}; r.ok = true; return r; }
+function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function error_(m) { var e = new Error(m); e.usuario = true; return e; }
+
+var PUBLICAS = {
+  entrar: { f: entrar_ }, menu: { f: menuPublico_ }, fotos: { f: fotos_ },
+  pedir: { f: pedirWeb_, escribe: true }, seguimiento: { f: seguimiento_ }
+};
+var PRIVADAS = {
+  leer: { f: leer_ },
+  guardar: { f: guardar_, escribe: true }, borrar: { f: borrar_, escribe: true, dueno: true },
+  platoAgotado: { f: platoAgotado_, escribe: true }, insumoMover: { f: insumoMover_, escribe: true },
+  aumentar: { f: aumentar_, escribe: true, dueno: true },
+  subirFoto: { f: subirFoto_, escribe: true, dueno: true }, guardarConfig: { f: guardarConfig_, escribe: true, dueno: true },
+  pedidoCrear: { f: pedidoCrear_, escribe: true }, pedidoEditar: { f: pedidoEditar_, escribe: true },
+  pedidoEstado: { f: pedidoEstado_, escribe: true }, pedidoCobrar: { f: pedidoCobrar_, escribe: true },
+  pedidoAnularCobro: { f: pedidoAnularCobro_, escribe: true, dueno: true },
+  clientePago: { f: clientePago_, escribe: true }, clienteCuenta: { f: clienteCuenta_ },
+  gasto: { f: gasto_, escribe: true, dueno: true }, cerrarCaja: { f: cerrarCaja_, escribe: true },
+  resumen: { f: resumen_, dueno: true },
+  empleadoGuardar: { f: empleadoGuardar_, escribe: true, dueno: true }, empleadoBorrar: { f: empleadoBorrar_, escribe: true, dueno: true },
+  cambiarClave: { f: cambiarClave_, escribe: true, dueno: true }
+};
+var DE_ADMIN = {
+  negocios: { f: negocios_ }, negocioCrear: { f: negocioCrear_, escribe: true },
+  negocioEstado: { f: negocioEstado_, escribe: true }, negocioClave: { f: negocioClave_, escribe: true }
+};
+
+/* ---------- Instalación y negocios ---------- */
+function configurar() {
+  var pr = PropertiesService.getScriptProperties();
+  if (!pr.getProperty('SECRETO')) pr.setProperty('SECRETO', Utilities.getUuid() + Utilities.getUuid());
+  if (!pr.getProperty('MAESTRA')) pr.setProperty('MAESTRA', crearPlanilla_('Rotisería — Negocios (no compartir)', HOJAS_MAESTRA).getId());
+  console.log(pr.getProperty('ADMIN_CLAVE') ? 'Todo listo.' : 'Falta cargar ADMIN_CLAVE (12 caracteres o más) en Configuración del proyecto › Propiedades del script.');
+}
+function crearPlanilla_(nombre, hojas) {
+  var ss = SpreadsheetApp.create(nombre), primera = ss.getSheets()[0];
+  Object.keys(hojas).forEach(function (h) {
+    var sh = ss.insertSheet(h), cols = hojas[h];
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    if (h === 'Fotos') sh.hideSheet();
+  });
+  ss.deleteSheet(primera);
+  return ss;
+}
+function maestra_() {
+  var id = PropertiesService.getScriptProperties().getProperty('MAESTRA');
+  if (!id) throw error_('Falta ejecutar configurar() en el editor.');
+  return SpreadsheetApp.openById(id);
+}
+function revisarAdmin_(clave) {
+  var real = PropertiesService.getScriptProperties().getProperty('ADMIN_CLAVE');
+  if (!real || real.length < 12) throw error_('Falta cargar ADMIN_CLAVE (12 caracteres o más) en las Propiedades del script.');
+  tope_('fallos_admin', 10, 900, true);
+  if (firmar_('a' + clave) !== firmar_('a' + real)) { sumar_('fallos_admin', 900); throw error_('Clave de administrador incorrecta.'); }
+}
+function negocios_() {
+  return { negocios: tabla_(maestra_(), 'Negocios').map(function (n) {
+    return { id: n.id, nombre: n.nombre, estado: n.estado, creado: n.creado, planilla: 'https://docs.google.com/spreadsheets/d/' + n.planilla };
+  }) };
+}
+function negocioCrear_(p) {
+  var id = String(p.id || '').toLowerCase(), nombre = texto_(p.nombre, 60);
+  if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(id)) throw error_('El código del link lleva entre 3 y 31 letras minúsculas, números o guiones.');
+  if (!nombre) throw error_('Falta el nombre del negocio.');
+  var m = maestra_();
+  if (buscar_(m, 'Negocios', id)) throw error_('Ya existe un negocio con ese código.');
+  var cred = credencial_(p.claveNegocio), ss = crearPlanilla_('Rotisería — ' + nombre, HOJAS);
+  Object.keys(CONFIG_INICIAL).forEach(function (k) { poner_(ss, 'Config', { id: k, valor: CONFIG_INICIAL[k] }); });
+  poner_(ss, 'Config', { id: 'nombre', valor: nombre });
+  ['Pollos', 'Minutas', 'Guarniciones', 'Empanadas', 'Bebidas'].forEach(function (c, i) { poner_(ss, 'Categorias', { id: nuevoId_(), nombre: c, orden: i + 1 }); });
+  poner_(m, 'Negocios', { id: id, nombre: nombre, planilla: ss.getId(), estado: 'activo', creado: ahora_(), hash: cred.hash, sal: cred.sal });
+  return negocios_();
+}
+function negocioEstado_(p) {
+  var m = maestra_(), n = buscar_(m, 'Negocios', p.id);
+  if (!n) throw error_('No existe ese negocio.');
+  n.estado = p.activo ? 'activo' : 'suspendido';
+  poner_(m, 'Negocios', n); olvidarNegocio_(n.id);
+  return negocios_();
+}
+function negocioClave_(p) {
+  var m = maestra_(), n = buscar_(m, 'Negocios', p.id);
+  if (!n) throw error_('No existe ese negocio.');
+  var c = credencial_(p.claveNegocio); n.hash = c.hash; n.sal = c.sal;
+  poner_(m, 'Negocios', n); olvidarNegocio_(n.id);
+}
+function negocio_(id) {
+  id = String(id || '').toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{2,30}$/.test(id)) throw error_('El link del negocio no es válido.');
+  var c = CacheService.getScriptCache(), g = c.get('neg_' + id), n = g ? JSON.parse(g) : null;
+  if (!n) {
+    n = buscar_(maestra_(), 'Negocios', id);
+    if (!n) throw error_('No encontramos ese negocio. Revisá el link.');
+    c.put('neg_' + id, JSON.stringify(n), 300);
+  }
+  if (n.estado !== 'activo') throw error_('Este negocio está pausado.');
+  return n;
+}
+function olvidarNegocio_(id) { CacheService.getScriptCache().removeAll(['neg_' + id, 'menu_' + id, 'ver_' + id]); }
+function planilla_(n) { return SpreadsheetApp.openById(n.planilla); }
+
+/* ---------- Claves y sesiones ---------- */
+function firmar_(t) { return hmac_(t, PropertiesService.getScriptProperties().getProperty('SECRETO')); }
+function hmac_(t, k) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(t, k, Utilities.Charset.UTF_8)); }
+function estirar_(clave, sal) { var h = clave; for (var i = 0; i < 300; i++) h = hmac_(h + sal, sal); return h; }
+function credencial_(clave) {
+  clave = String(clave || '');
+  if (clave.length < 6 || clave.length > 100) throw error_('La clave tiene que tener al menos 6 caracteres.');
+  var sal = Utilities.getUuid();
+  return { sal: sal, hash: estirar_(clave, sal) };
+}
+function entrar_(p) {
+  var n = negocio_(p.negocio), k = 'fallos_' + n.id;
+  tope_(k, 20, 900, true);
+  var quien = n, rol = 'dueno', uid = '', nombre = 'Dueño';
+  if (p.usuario) {
+    var u = String(p.usuario).trim().toLowerCase();
+    quien = tabla_(maestra_(), 'Empleados').filter(function (e) { return e.negocio === n.id && e.nombre.toLowerCase() === u; })[0];
+    if (quien) { rol = 'empleado'; uid = quien.id; nombre = quien.nombre; }
+  }
+  if (!quien || estirar_(String(p.clave || ''), quien.sal) !== quien.hash) { sumar_(k, 900); throw error_('Usuario o clave incorrectos.'); }
+  return { pase: pase_(n.id, rol, uid, quien.hash), rol: rol, nombre: nombre };
+}
+function pase_(id, rol, uid, hash) {
+  var cuerpo = [id, rol, uid, Date.now() + DIAS_SESION * 864e5, firmar_('h' + hash).slice(0, 12)].join('|');
+  return cuerpo + '|' + firmar_('s' + cuerpo);
+}
+function sesion_(pase) {
+  function vencida() { var e = error_('Volvé a ingresar.'); e.sesion = 'vencida'; return e; }
+  var x = String(pase || '').split('|');
+  if (x.length !== 6 || firmar_('s' + x.slice(0, 5).join('|')) !== x[5] || Number(x[3]) < Date.now()) throw vencida();
+  var n = negocio_(x[0]), quien = n, nombre = 'Dueño';
+  if (x[1] === 'empleado') {
+    var c = CacheService.getScriptCache(), g = c.get('emp_' + x[2]);
+    quien = g ? JSON.parse(g) : buscar_(maestra_(), 'Empleados', x[2]);
+    if (!quien || quien.negocio !== n.id) throw vencida();
+    if (!g) c.put('emp_' + x[2], JSON.stringify(quien), 300);
+    nombre = quien.nombre;
+  }
+  if (firmar_('h' + quien.hash).slice(0, 12) !== x[4]) throw vencida();
+  return { negocio: n, rol: x[1], nombre: nombre };
+}
+function cambiarClave_(p, s) {
+  var m = maestra_(), n = buscar_(m, 'Negocios', s.negocio.id);
+  if (estirar_(String(p.actual || ''), n.sal) !== n.hash) throw error_('La clave actual no es correcta.');
+  var c = credencial_(p.nueva); n.hash = c.hash; n.sal = c.sal;
+  poner_(m, 'Negocios', n); olvidarNegocio_(n.id);
+  return { pase: pase_(n.id, 'dueno', '', n.hash) };
+}
+function empleadoGuardar_(p, s) {
+  var m = maestra_(), nombre = texto_(p.nombre, 40).replace(/\|/g, ''), e = null;
+  if (!nombre) throw error_('Falta el nombre del empleado.');
+  var todos = tabla_(m, 'Empleados').filter(function (x) { return x.negocio === s.negocio.id; });
+  if (p.id) { e = todos.filter(function (x) { return x.id === p.id; })[0]; if (!e) throw error_('No existe ese empleado.'); }
+  else { if (todos.length >= 20) throw error_('Se pueden cargar hasta 20 empleados.'); e = { id: nuevoId_(), negocio: s.negocio.id }; }
+  if (todos.some(function (x) { return x.id !== e.id && x.nombre.toLowerCase() === nombre.toLowerCase(); })) throw error_('Ya hay un empleado con ese nombre.');
+  e.nombre = nombre;
+  if (!p.id || p.clave) { var c = credencial_(p.clave); e.hash = c.hash; e.sal = c.sal; }
+  poner_(m, 'Empleados', e); CacheService.getScriptCache().remove('emp_' + e.id);
+}
+function empleadoBorrar_(p, s) {
+  var m = maestra_(), e = buscar_(m, 'Empleados', p.id);
+  if (!e || e.negocio !== s.negocio.id) throw error_('No existe ese empleado.');
+  quitar_(m, 'Empleados', e.id); CacheService.getScriptCache().remove('emp_' + e.id);
+}
+function sumar_(k, seg) { var c = CacheService.getScriptCache(); c.put(k, String(Number(c.get(k) || 0) + 1), seg); }
+function tope_(k, max, seg, soloVer) {
+  if (Number(CacheService.getScriptCache().get(k) || 0) >= max) throw error_('Demasiados intentos. Esperá unos minutos y probá de nuevo.');
+  if (!soloVer) sumar_(k, seg);
+}
+
+/* ---------- Planillas ---------- */
+function nuevoId_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 20); }
+function ahora_() { return Utilities.formatDate(new Date(), ZONA_HORARIA, 'yyyy-MM-dd HH:mm:ss.SSS'); }
+function numero_(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+function redondo_(n) { return Math.round(n * 100) / 100; }
+function texto_(v, max) { return String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').trim().slice(0, max); }
+function celda_(v, col) {
+  if (NUMERICAS.indexOf(col) >= 0) return numero_(v);
+  v = String(v === undefined || v === null ? '' : v);
+  return /^[=+\-@']/.test(v) ? "'" + v : v; // que nadie pueda meter fórmulas en la planilla
+}
+function desdeCelda_(v, col) {
+  if (NUMERICAS.indexOf(col) >= 0) return numero_(v);
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, ZONA_HORARIA, 'yyyy-MM-dd HH:mm:ss.SSS');
+  v = String(v);
+  return v.charAt(0) === "'" ? v.slice(1) : v;
+}
+function hoja_(ss, nombre) { var h = ss.getSheetByName(nombre); if (!h) throw error_('Falta la hoja «' + nombre + '» en la planilla.'); return h; }
+function titulos_(sh) { return sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String); }
+function objeto_(cols, fila) { var o = {}; cols.forEach(function (c, i) { if (c) o[c] = desdeCelda_(fila[i], c); }); return o; }
+function tabla_(ss, nombre, ultimas) {
+  var sh = hoja_(ss, nombre), n = sh.getLastRow(); if (n < 2) return [];
+  var ini = ultimas ? Math.max(2, n - ultimas + 1) : 2, cols = titulos_(sh);
+  return sh.getRange(ini, 1, n - ini + 1, cols.length).getValues().map(function (f) { return objeto_(cols, f); }).filter(function (o) { return o.id; });
+}
+function filaDe_(sh, cols, id) {
+  var n = sh.getLastRow(); if (n < 2 || !id) return 0;
+  var ids = sh.getRange(2, cols.indexOf('id') + 1, n - 1, 1).getValues();
+  for (var i = ids.length - 1; i >= 0; i--) if (desdeCelda_(ids[i][0], 'id') === String(id)) return i + 2;
+  return 0;
+}
+function buscar_(ss, nombre, id) {
+  var sh = hoja_(ss, nombre), cols = titulos_(sh), f = filaDe_(sh, cols, id);
+  return f ? objeto_(cols, sh.getRange(f, 1, 1, cols.length).getValues()[0]) : null;
+}
+function poner_(ss, nombre, o) {
+  var sh = hoja_(ss, nombre), cols = titulos_(sh), f = filaDe_(sh, cols, o.id);
+  if (!f) { f = sh.getLastRow() + 1; if (f > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 200); }
+  var r = sh.getRange(f, 1, 1, cols.length);
+  r.setNumberFormats([cols.map(function (c) { return NUMERICAS.indexOf(c) >= 0 ? '0.###' : '@'; })]);
+  r.setValues([cols.map(function (c) { return celda_(o[c], c); })]);
+  return o;
+}
+function quitar_(ss, nombre, id) { var sh = hoja_(ss, nombre), f = filaDe_(sh, titulos_(sh), id); if (f) sh.deleteRow(f); }
+function config_(ss) { var c = {}; tabla_(ss, 'Config').forEach(function (x) { c[x.id] = x.valor; }); return c; }
+function json_(t, defecto) { try { return JSON.parse(t) || defecto; } catch (e) { return defecto; } }
+function tocar_(id) { CacheService.getScriptCache().removeAll(['menu_' + id, 'ver_' + id]); }
+
+/* ---------- Lectura del panel ---------- */
+function leer_(p, s) {
+  var c = CacheService.getScriptCache(), v = c.get('ver_' + s.negocio.id);
+  if (v && v === p.version) return { igual: true };
+  if (!v) { v = nuevoId_(); c.put('ver_' + s.negocio.id, v, 300); }
+  var ss = planilla_(s.negocio), dueno = s.rol === 'dueno', pedidos = tabla_(ss, 'Pedidos', 3000);
+  var limite = Utilities.formatDate(new Date(Date.now() - 2 * 864e5), ZONA_HORARIA, 'yyyy-MM-dd');
+  var saldos = {};
+  tabla_(ss, 'Movimientos').forEach(function (m) { saldos[m.clienteId] = redondo_((saldos[m.clienteId] || 0) + (m.tipo === 'fiado' ? m.monto : -m.monto)); });
+  var r = {
+    version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
+    categorias: porOrden_(tabla_(ss, 'Categorias')), platos: porOrden_(tabla_(ss, 'Platos')), insumos: tabla_(ss, 'Insumos'), zonas: tabla_(ss, 'Zonas'),
+    clientes: tabla_(ss, 'Clientes').map(function (x) { x.saldo = saldos[x.id] || 0; return x; }),
+    pedidos: pedidos.filter(function (x) { return x.fecha >= limite || (x.estado !== 'entregado' && x.estado !== 'cancelado') || (!x.pagado && x.estado !== 'cancelado'); }).map(paraPantalla_)
+  };
+  if (dueno) {
+    r.caja = caja_(ss, pedidos);
+    r.cierres = tabla_(ss, 'Cierres', 20).reverse();
+    r.gastos = tabla_(ss, 'Gastos', 60).reverse();
+    r.empleados = tabla_(maestra_(), 'Empleados').filter(function (e) { return e.negocio === s.negocio.id; }).map(function (e) { return { id: e.id, nombre: e.nombre }; });
+  }
+  return r;
+}
+function paraPantalla_(p) { p.items = json_(p.items, []); delete p.consumo; delete p.detalle; return p; }
+function porOrden_(l) { return l.sort(function (a, b) { return a.orden - b.orden || a.nombre.localeCompare(b.nombre); }); }
+
+/* ---------- Edición ---------- */
+function guardar_(p, s) {
+  var d = Object.prototype.hasOwnProperty.call(EDITABLES, p.que) ? EDITABLES[p.que] : null;
+  if (!d) throw error_('No se puede guardar eso.');
+  if (!d.empleado && s.rol !== 'dueno') throw error_('Solo el dueño puede hacer esto.');
+  var ss = planilla_(s.negocio), x = p.datos || {}, o = x.id ? buscar_(ss, d.hoja, x.id) : { id: nuevoId_() };
+  if (!o) throw error_('Eso ya no existe. Actualizá la pantalla.');
+  var fotoAnterior = o.foto;
+  Object.keys(d.campos).forEach(function (k) {
+    if (x[k] === undefined) return;
+    var t = d.campos[k];
+    if (t === 'b') o[k] = x[k] && x[k] !== 'no' ? 'si' : '';
+    else if (t === 'n') { o[k] = redondo_(numero_(x[k])); if (o[k] < 0 || o[k] > 1e9) throw error_('Revisá los números: no pueden ser negativos.'); }
+    else if (t === 'z') o[k] = Math.round(numero_(x[k]) * 1000) / 1000;
+    else o[k] = texto_(x[k], Number(t.slice(1)));
+  });
+  if (!o.nombre) throw error_('Falta el nombre.');
+  if (p.que === 'platos') {
+    if (MODOS.indexOf(o.modo) < 0) o.modo = 'unidad';
+    if (!(o.precio > 0)) throw error_('Falta el precio.');
+    if (o.promo && o.promo >= o.precio) throw error_('El precio de promo tiene que ser menor al precio normal.');
+    if (!buscar_(ss, 'Categorias', o.categoria)) throw error_('Elegí una categoría.');
+    o.receta = JSON.stringify(json_(o.receta, []).slice(0, 30).map(function (r) { return { i: String(r.i), c: numero_(r.c) }; }).filter(function (r) { return r.c > 0; }));
+    if (fotoAnterior && fotoAnterior !== o.foto) quitar_(ss, 'Fotos', fotoAnterior);
+  }
+  poner_(ss, d.hoja, o);
+  return { id: o.id };
+}
+function borrar_(p, s) {
+  var d = Object.prototype.hasOwnProperty.call(EDITABLES, p.que) ? EDITABLES[p.que] : null, ss = planilla_(s.negocio);
+  if (!d) throw error_('No se puede borrar eso.');
+  if (p.que === 'categorias' && tabla_(ss, 'Platos').some(function (x) { return x.categoria === p.id; })) throw error_('Esa categoría tiene platos. Movelos o borralos primero.');
+  if (p.que === 'insumos' && tabla_(ss, 'Platos').some(function (x) { return x.receta.indexOf('"' + p.id + '"') >= 0; })) throw error_('Hay platos que usan ese insumo. Sacalo de esos platos primero.');
+  if (p.que === 'clientes' && tabla_(ss, 'Movimientos').some(function (x) { return x.clienteId === p.id; })) throw error_('Ese cliente tiene movimientos de cuenta, no se puede borrar.');
+  if (p.que === 'platos') { var o = buscar_(ss, 'Platos', p.id); if (o && o.foto) quitar_(ss, 'Fotos', o.foto); }
+  quitar_(ss, d.hoja, p.id);
+}
+function platoAgotado_(p, s) {
+  var ss = planilla_(s.negocio), o = buscar_(ss, 'Platos', p.id);
+  if (!o) throw error_('Ese plato ya no existe.');
+  o.agotado = p.agotado ? 'si' : ''; poner_(ss, 'Platos', o);
+}
+function insumoMover_(p, s) {
+  var ss = planilla_(s.negocio), o = buscar_(ss, 'Insumos', p.id), c = numero_(p.cantidad);
+  if (!o) throw error_('Ese insumo ya no existe.');
+  if (!c || Math.abs(c) > 1e6) throw error_('Poné una cantidad.');
+  o.stock = Math.round((o.stock + c) * 1000) / 1000; poner_(ss, 'Insumos', o);
+}
+function aumentar_(p, s) {
+  var pct = numero_(p.porcentaje), r = numero_(p.redondeo) || 1;
+  if (!pct || pct < -90 || pct > 500) throw error_('El porcentaje tiene que estar entre -90 y 500.');
+  if ([1, 10, 50, 100, 500].indexOf(r) < 0) throw error_('Redondeo inválido.');
+  var sh = hoja_(planilla_(s.negocio), 'Platos'), cols = titulos_(sh), n = sh.getLastRow() - 1, tocados = {};
+  if (n < 1) return { cantidad: 0 };
+  var cats = sh.getRange(2, cols.indexOf('categoria') + 1, n, 1).getValues();
+  ['precio', 'media', 'promo'].forEach(function (k) {
+    var rg = sh.getRange(2, cols.indexOf(k) + 1, n, 1);
+    rg.setValues(rg.getValues().map(function (f, i) {
+      var v = numero_(f[0]);
+      if (!v || (p.categoria && String(cats[i][0]) !== p.categoria)) return [v];
+      tocados[i] = 1;
+      var nuevo = v * (1 + pct / 100); return [Math.round(nuevo / r) * r || redondo_(nuevo)];
+    }));
+  });
+  return { cantidad: Object.keys(tocados).length };
+}
+function subirFoto_(p, s) {
+  var d = String(p.datos || '');
+  if (d.length > 49000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(d)) throw error_('No se pudo usar esa imagen. Probá con otra.');
+  var id = nuevoId_(); poner_(planilla_(s.negocio), 'Fotos', { id: id, datos: d });
+  return { id: id };
+}
+function fotos_(p) {
+  var n = negocio_(p.negocio), c = CacheService.getScriptCache(), r = {}, faltan = [];
+  (Array.isArray(p.ids) ? p.ids : []).slice(0, 8).forEach(function (id) {
+    id = String(id); if (!/^[a-z0-9]{10,40}$/.test(id)) return;
+    var g = c.get('foto_' + n.id + '_' + id); if (g) r[id] = g; else faltan.push(id);
+  });
+  if (faltan.length) {
+    var ss = planilla_(n);
+    faltan.forEach(function (id) { var f = buscar_(ss, 'Fotos', id); if (f) { r[id] = f.datos; c.put('foto_' + n.id + '_' + id, f.datos, 21600); } });
+  }
+  return { fotos: r };
+}
+function guardarConfig_(p, s) {
+  var ss = planilla_(s.negocio), x = p.datos || {}, actual = config_(ss);
+  Object.keys(CONFIG_CAMPOS).forEach(function (k) {
+    if (x[k] === undefined) return;
+    var v = texto_(x[k], CONFIG_CAMPOS[k]);
+    if (k === 'nombre' && !v) throw error_('Falta el nombre del negocio.');
+    if (k === 'color' && !/^#[0-9a-f]{6}$/i.test(v)) throw error_('Color inválido.');
+    if (k === 'whatsapp') v = v.replace(/\D/g, '');
+    if (k === 'horarios') {
+      var h = json_(v, {}), limpio = {};
+      for (var d = 1; d <= 7; d++) { var t = texto_(h[d], 60); if (t) { if (!franjas_(t)) throw error_('Revisá los horarios. Ejemplo: 11:00-15:00, 19:30-23:30'); limpio[d] = t; } }
+      v = JSON.stringify(limpio);
+    }
+    if (v !== (actual[k] || '')) { if (k === 'logo' && actual.logo) quitar_(ss, 'Fotos', actual.logo); poner_(ss, 'Config', { id: k, valor: v }); }
+  });
+}
+
+/* ---------- Horario ---------- */
+function franjas_(t) {
+  var ok = true, l = String(t).split(',').map(function (f) {
+    var m = f.trim().match(/^(\d{1,2}):(\d{2})\s*(?:-|a)\s*(\d{1,2}):(\d{2})$/);
+    if (!m || m[1] > 24 || m[3] > 24 || m[2] > 59 || m[4] > 59) { ok = false; return null; }
+    return [m[1] * 60 + Number(m[2]), m[3] * 60 + Number(m[4])];
+  });
+  return ok ? l : null;
+}
+function abierto_(horarios) {
+  var h = json_(horarios, {}); if (!Object.keys(h).length) return true; // sin horarios cargados: siempre abierto
+  var f = new Date(), dia = Number(Utilities.formatDate(f, ZONA_HORARIA, 'u')), hm = Utilities.formatDate(f, ZONA_HORARIA, 'HH:mm').split(':');
+  var min = hm[0] * 60 + Number(hm[1]), ayer = dia === 1 ? 7 : dia - 1;
+  return (franjas_(h[dia] || '') || []).some(function (x) { return x[1] > x[0] ? min >= x[0] && min < x[1] : min >= x[0]; }) ||
+    (franjas_(h[ayer] || '') || []).some(function (x) { return x[1] <= x[0] && min < x[1]; }); // la franja de anoche que pasa la medianoche
+}
+
+/* ---------- Menú público ---------- */
+function menuPublico_(p) {
+  var n = negocio_(p.negocio), c = CacheService.getScriptCache(), g = c.get('menu_' + n.id), m = g ? JSON.parse(g) : null;
+  if (!m) {
+    var ss = planilla_(n), cf = config_(ss), platos = porOrden_(tabla_(ss, 'Platos')).filter(function (x) { return !x.oculto; }), stock = mapaStock_(ss);
+    var publico = {};
+    ['nombre', 'color', 'logo', 'whatsapp', 'direccion', 'instagram', 'aviso', 'horarios', 'pedidosWeb', 'retiro', 'conEnvio', 'medios', 'demora'].forEach(function (k) { publico[k] = cf[k] || ''; });
+    m = {
+      config: publico, categorias: porOrden_(tabla_(ss, 'Categorias')).filter(function (x) { return platos.some(function (y) { return y.categoria === x.id; }); }),
+      zonas: tabla_(ss, 'Zonas').map(function (z) { return { id: z.id, nombre: z.nombre, costo: z.costo, minimo: z.minimo }; }),
+      platos: platos.map(function (x) {
+        return { id: x.id, categoria: x.categoria, nombre: x.nombre, descripcion: x.descripcion, modo: x.modo, precio: x.precio, media: x.media, promo: x.promo, foto: x.foto, agotado: agotado_(x, cf, stock) };
+      })
+    };
+    try { c.put('menu_' + n.id, JSON.stringify(m), 180); } catch (e) { /* menú muy grande: se lee siempre de la planilla */ }
+  }
+  m.abierto = abierto_(m.config.horarios);
+  return m;
+}
+function mapaStock_(ss) { var m = {}; tabla_(ss, 'Insumos').forEach(function (i) { m[i.id] = i; }); return m; }
+function agotado_(x, cf, stock) {
+  if (x.agotado) return true;
+  if (cf.agotarSinStock !== 'si') return false;
+  var minimo = x.media ? 0.5 : x.modo === 'kg' ? 0.25 : 1;
+  return json_(x.receta, []).some(function (r) { return stock[r.i] && stock[r.i].stock + 1e-9 < r.c * minimo; });
+}
+
+/* ---------- Pedidos ---------- */
+function precioDe_(x, media) { return media ? x.media : (x.promo || x.precio); }
+function armarItems_(platos, items, anteriores, web) {
+  if (!Array.isArray(items) || !items.length) throw error_('El pedido está vacío.');
+  if (items.length > 60) throw error_('El pedido tiene demasiados renglones.');
+  var porId = {}; platos.forEach(function (x) { porId[x.id] = x; });
+  return items.map(function (it) {
+    var q = Math.round(numero_(it.q) * 1000) / 1000, nota = texto_(it.nota, 100);
+    if (!(q > 0) || q > (web ? 50 : 500)) throw error_('Revisá las cantidades.');
+    if (it.libre && !web) {
+      var n = texto_(it.n, 60), pr = redondo_(numero_(it.precio));
+      if (!n || !(pr > 0) || pr > 1e8) throw error_('Revisá el renglón cargado a mano.');
+      return { libre: 1, n: n, q: q, u: 'unidad', precio: pr, nota: nota };
+    }
+    var x = porId[it.p], media = it.m ? 1 : 0;
+    var previo = (anteriores || []).filter(function (a) { return a.p && a.p === it.p && (a.m ? 1 : 0) === media; })[0];
+    if (!x && previo) return { p: previo.p, n: previo.n, m: media, q: q, u: previo.u, precio: previo.precio, nota: nota };
+    if (!x || (web && x.oculto)) throw error_('Uno de los platos ya no está en el menú. Actualizá la página.');
+    if (media && !x.media && !previo) throw error_(x.nombre + ' no tiene media porción.');
+    if (x.modo !== 'kg' || media) { if (q % 1) throw error_('Revisá la cantidad de ' + x.nombre + '.'); }
+    return { p: x.id, n: x.nombre, m: media, q: q, u: x.modo, precio: previo ? previo.precio : precioDe_(x, media), nota: nota };
+  });
+}
+function subtotal_(items) { return redondo_(items.reduce(function (t, i) { return t + Math.round(i.precio * i.q); }, 0)); }
+function detalle_(items) { return items.map(function (i) { return i.q + ' × ' + (i.m ? '½ ' : '') + i.n + (i.nota ? ' (' + i.nota + ')' : ''); }).join(' · '); }
+function consumo_(items, platos) {
+  var c = {}, porId = {}; platos.forEach(function (x) { porId[x.id] = x; });
+  items.forEach(function (i) {
+    if (!i.p || !porId[i.p]) return;
+    json_(porId[i.p].receta, []).forEach(function (r) { c[r.i] = Math.round(((c[r.i] || 0) + r.c * i.q * (i.m ? 0.5 : 1)) * 1000) / 1000; });
+  });
+  return c;
+}
+function descontar_(ss, pedido, platos) {
+  var c = consumo_(json_(pedido.items, []), platos || tabla_(ss, 'Platos')); moverStock_(ss, c, -1); pedido.consumo = JSON.stringify(c);
+}
+function devolver_(ss, pedido) { if (pedido.consumo) moverStock_(ss, json_(pedido.consumo, {}), 1); pedido.consumo = ''; }
+function moverStock_(ss, c, signo) {
+  Object.keys(c).forEach(function (id) { var o = buscar_(ss, 'Insumos', id); if (o) { o.stock = Math.round((o.stock + signo * c[id]) * 1000) / 1000; poner_(ss, 'Insumos', o); } });
+}
+function siguienteNumero_(ss, cf) { var n = numero_(cf.ultimoNumero) + 1; poner_(ss, 'Config', { id: 'ultimoNumero', valor: String(n) }); return n; }
+function idPedido_(id) { id = String(id || ''); if (!/^[a-z0-9]{20,40}$/.test(id)) throw error_('No se pudo identificar el pedido. Actualizá la página.'); return id; }
+
+function pedirWeb_(p) {
+  var n = negocio_(p.negocio), id = idPedido_(p.id), ss = planilla_(n), ya = buscar_(ss, 'Pedidos', id);
+  if (ya) return { numero: ya.numero, total: ya.total, estado: ya.estado, alias: config_(ss).alias || '' }; // reintento del mismo pedido: no se duplica
+  var cf = config_(ss);
+  if (cf.pedidosWeb !== 'si') throw error_('En este momento no se toman pedidos por la web.');
+  if (!abierto_(cf.horarios)) throw error_('El local está cerrado en este momento.');
+  var nombre = texto_(p.nombre, 60), tel = texto_(p.telefono, 30), digitos = tel.replace(/\D/g, '');
+  if (!nombre) throw error_('Falta tu nombre.');
+  if (digitos.length < 8 || digitos.length > 15) throw error_('Revisá tu teléfono.');
+  tope_('web_' + n.id, 60, 600, true); tope_('tel_' + n.id + '_' + digitos, 4, 600, true);
+  var tipo = p.tipo === 'envio' ? 'envio' : 'retiro', zona = null, direccion = '';
+  if (tipo === 'envio' && cf.conEnvio !== 'si') throw error_('Este local no hace envíos.');
+  if (tipo === 'retiro' && cf.retiro !== 'si') throw error_('Este local no tiene retiro.');
+  var platos = tabla_(ss, 'Platos'), items = armarItems_(platos, p.items, null, true), sub = subtotal_(items), stock = mapaStock_(ss);
+  items.forEach(function (i) { var x = platos.filter(function (y) { return y.id === i.p; })[0]; if (agotado_(x, cf, stock)) throw error_('Se agotó ' + i.n + '. Sacalo del pedido para seguir.'); });
+  if (cf.agotarSinStock === 'si') {
+    var c = consumo_(items, platos);
+    Object.keys(c).forEach(function (k) { if (stock[k] && stock[k].stock + 1e-9 < c[k]) throw error_('No alcanza lo que queda para esa cantidad. Probá con menos.'); });
+  }
+  if (p.subtotalVisto !== undefined && Math.abs(numero_(p.subtotalVisto) - sub) > 1) throw error_('Cambiaron los precios. Actualizá la página para ver el total nuevo.');
+  if (tipo === 'envio') {
+    zona = buscar_(ss, 'Zonas', p.zona); direccion = texto_(p.direccion, 160);
+    if (!zona) throw error_('Elegí tu zona de envío.');
+    if (direccion.length < 4) throw error_('Falta la dirección.');
+    if (zona.minimo && sub < zona.minimo) throw error_('El pedido mínimo para ' + zona.nombre + ' es $' + zona.minimo + '.');
+  }
+  var medio = (cf.medios || 'efectivo').split(',').indexOf(p.medio) >= 0 && p.medio !== 'fiado' ? p.medio : 'efectivo';
+  sumar_('web_' + n.id, 600); sumar_('tel_' + n.id + '_' + digitos, 600);
+  var o = { id: id, numero: siguienteNumero_(ss, cf), fecha: ahora_(), origen: 'web', tipo: tipo, estado: 'nuevo', cliente: nombre, telefono: tel, direccion: direccion,
+    zona: zona ? zona.nombre : '', items: JSON.stringify(items), detalle: detalle_(items), subtotal: sub, envio: zona ? zona.costo : 0, descuento: 0,
+    total: redondo_(sub + (zona ? zona.costo : 0)), medio: medio, nota: texto_(p.nota, 200), usuario: 'web' };
+  poner_(ss, 'Pedidos', o); tocar_(n.id);
+  return { numero: o.numero, total: o.total, estado: o.estado, alias: cf.alias || '' };
+}
+function seguimiento_(p) {
+  var n = negocio_(p.negocio), o = buscar_(planilla_(n), 'Pedidos', idPedido_(p.id));
+  if (!o) throw error_('No encontramos ese pedido.');
+  return { numero: o.numero, estado: o.estado, total: o.total, tipo: o.tipo };
+}
+function datosPedido_(ss, p, o, platos, anteriores) {
+  var items = armarItems_(platos, p.items, anteriores, false), sub = subtotal_(items), tipo = ['mostrador', 'retiro', 'envio'].indexOf(p.tipo) >= 0 ? p.tipo : 'mostrador';
+  var zona = tipo === 'envio' && p.zona ? buscar_(ss, 'Zonas', p.zona) : null, mismaZona = tipo === 'envio' && !zona && o.zona && p.mantenerZona;
+  if (tipo === 'envio' && !texto_(p.direccion, 160)) throw error_('Falta la dirección del envío.');
+  o.tipo = tipo; o.items = JSON.stringify(items); o.detalle = detalle_(items); o.subtotal = sub;
+  if (!mismaZona) { o.zona = zona ? zona.nombre : ''; o.envio = zona ? zona.costo : 0; }
+  o.descuento = Math.min(sub, Math.max(0, redondo_(numero_(p.descuento)))); o.total = redondo_(sub + o.envio - o.descuento);
+  o.cliente = texto_(p.cliente, 80); o.telefono = texto_(p.telefono, 30); o.direccion = tipo === 'envio' ? texto_(p.direccion, 160) : ''; o.nota = texto_(p.nota, 200);
+  o.clienteId = p.clienteId && buscar_(ss, 'Clientes', p.clienteId) ? p.clienteId : '';
+}
+function pedidoCrear_(p, s) {
+  var ss = planilla_(s.negocio), id = idPedido_(p.id), ya = buscar_(ss, 'Pedidos', id);
+  if (ya) return { pedido: paraPantalla_(ya) };
+  var platos = tabla_(ss, 'Platos'), o = { id: id, fecha: ahora_(), origen: 'local', usuario: s.nombre, estado: p.entregado ? 'entregado' : 'preparando' };
+  datosPedido_(ss, p, o, platos, null);
+  if (p.medio) validarCobro_(ss, o, p.medio);
+  o.numero = siguienteNumero_(ss, config_(ss));
+  descontar_(ss, o, platos);
+  if (p.medio) cobrar_(ss, o, p.medio, s);
+  poner_(ss, 'Pedidos', o);
+  return { pedido: paraPantalla_(o) };
+}
+function pedidoDe_(ss, id) { var o = buscar_(ss, 'Pedidos', id); if (!o) throw error_('Ese pedido ya no existe.'); return o; }
+function pedidoEditar_(p, s) {
+  var ss = planilla_(s.negocio), o = pedidoDe_(ss, p.id), platos = tabla_(ss, 'Platos');
+  if (o.pagado) throw error_('El pedido ya está cobrado: no se puede cambiar.');
+  if (o.estado === 'cancelado') throw error_('El pedido está cancelado.');
+  datosPedido_(ss, p, o, platos, json_(o.items, []));
+  if (o.estado !== 'nuevo') { devolver_(ss, o); descontar_(ss, o, platos); }
+  poner_(ss, 'Pedidos', o);
+  return { pedido: paraPantalla_(o) };
+}
+function pedidoEstado_(p, s) {
+  var ss = planilla_(s.negocio), o = pedidoDe_(ss, p.id), e = p.estado;
+  if (ESTADOS.indexOf(e) < 1) throw error_('Estado inválido.');
+  if (o.estado === e) return { pedido: paraPantalla_(o) };
+  if (o.estado === 'cancelado') throw error_('El pedido está cancelado.');
+  if (e === 'cancelado') {
+    if (o.pagado && s.rol !== 'dueno') throw error_('El pedido está cobrado: solo el dueño puede cancelarlo.');
+    if (o.pagado) deshacerCobro_(ss, o, s);
+    devolver_(ss, o);
+  } else if (o.estado === 'nuevo') descontar_(ss, o);
+  o.estado = e; poner_(ss, 'Pedidos', o);
+  return { pedido: paraPantalla_(o) };
+}
+function validarCobro_(ss, o, medio) {
+  if (MEDIOS.indexOf(medio) < 0) throw error_('Elegí cómo paga.');
+  if (o.pagado) throw error_('Ese pedido ya está cobrado.');
+  if (medio === 'fiado' && !o.clienteId) throw error_('Para fiar, elegí un cliente cargado.');
+}
+function cobrar_(ss, o, medio, s) {
+  validarCobro_(ss, o, medio);
+  o.medio = medio; o.pagado = 'si'; o.pagadoEn = ahora_();
+  if (medio === 'fiado') poner_(ss, 'Movimientos', { id: nuevoId_(), fecha: ahora_(), clienteId: o.clienteId, tipo: 'fiado', monto: o.total, nota: 'Pedido #' + o.numero, pedidoId: o.id, usuario: s.nombre });
+}
+function pedidoCobrar_(p, s) {
+  var ss = planilla_(s.negocio), o = pedidoDe_(ss, p.id);
+  if (o.estado === 'cancelado' || o.estado === 'nuevo') throw error_(o.estado === 'nuevo' ? 'Primero aceptá el pedido.' : 'El pedido está cancelado.');
+  if (p.clienteId && buscar_(ss, 'Clientes', p.clienteId)) o.clienteId = p.clienteId;
+  cobrar_(ss, o, p.medio, s); poner_(ss, 'Pedidos', o);
+  return { pedido: paraPantalla_(o) };
+}
+function ultimoCierre_(ss) { var l = tabla_(ss, 'Cierres', 1); return l[0] || { fecha: '', deja: 0 }; }
+function deshacerCobro_(ss, o, s) {
+  if (o.medio === 'fiado') poner_(ss, 'Movimientos', { id: nuevoId_(), fecha: ahora_(), clienteId: o.clienteId, tipo: 'anulado', monto: o.total, nota: 'Se anuló el pedido #' + o.numero, pedidoId: o.id, usuario: s.nombre });
+  // Si ese efectivo ya entró en un cierre, la devolución sale de la caja de ahora
+  if (o.medio === 'efectivo' && o.pagadoEn <= ultimoCierre_(ss).fecha) poner_(ss, 'Gastos', { id: nuevoId_(), fecha: ahora_(), tipo: 'devolucion', concepto: 'Devolución pedido #' + o.numero, monto: o.total, medio: 'efectivo', usuario: s.nombre });
+  o.pagado = ''; o.pagadoEn = '';
+}
+function pedidoAnularCobro_(p, s) {
+  var ss = planilla_(s.negocio), o = pedidoDe_(ss, p.id);
+  if (!o.pagado) throw error_('Ese pedido no está cobrado.');
+  if (o.pagadoEn <= ultimoCierre_(ss).fecha) throw error_('Ese cobro ya entró en un cierre de caja. Si lo devolvés, cancelá el pedido.');
+  deshacerCobro_(ss, o, s); poner_(ss, 'Pedidos', o);
+  return { pedido: paraPantalla_(o) };
+}
+
+/* ---------- Fiado, gastos y caja ---------- */
+function monto_(v) { var m = redondo_(numero_(v)); if (!(m > 0) || m > 1e9) throw error_('Poné un monto mayor a cero.'); return m; }
+function clientePago_(p, s) {
+  var ss = planilla_(s.negocio);
+  if (!buscar_(ss, 'Clientes', p.id)) throw error_('Ese cliente ya no existe.');
+  if (MEDIOS.indexOf(p.medio) < 0 || p.medio === 'fiado') throw error_('Elegí cómo paga.');
+  poner_(ss, 'Movimientos', { id: nuevoId_(), fecha: ahora_(), clienteId: p.id, tipo: 'pago', monto: monto_(p.monto), medio: p.medio, nota: texto_(p.nota, 100), usuario: s.nombre });
+}
+function clienteCuenta_(p, s) { return { movimientos: tabla_(planilla_(s.negocio), 'Movimientos').filter(function (m) { return m.clienteId === p.id; }).slice(-60).reverse() }; }
+function gasto_(p, s) {
+  var tipo = ['gasto', 'retiro', 'aporte'].indexOf(p.tipo) >= 0 ? p.tipo : 'gasto', concepto = texto_(p.concepto, 100);
+  if (!concepto) throw error_('Falta el concepto.');
+  poner_(planilla_(s.negocio), 'Gastos', { id: nuevoId_(), fecha: ahora_(), tipo: tipo, concepto: concepto, monto: monto_(p.monto),
+    medio: tipo === 'gasto' && MEDIOS.indexOf(p.medio) >= 0 && p.medio !== 'fiado' ? p.medio : 'efectivo', usuario: s.nombre });
+}
+function caja_(ss, pedidos) {
+  var u = ultimoCierre_(ss), c = { desde: u.fecha, fondo: u.deja, ventas: 0, cobros: 0, aportes: 0, salidas: 0, otros: 0 };
+  pedidos.forEach(function (o) { if (o.pagado && o.estado !== 'cancelado' && o.pagadoEn > u.fecha) { if (o.medio === 'efectivo') c.ventas += o.total; else if (o.medio !== 'fiado') c.otros += o.total; } });
+  tabla_(ss, 'Movimientos').forEach(function (m) { if (m.tipo === 'pago' && m.fecha > u.fecha) { if (m.medio === 'efectivo') c.cobros += m.monto; else c.otros += m.monto; } });
+  tabla_(ss, 'Gastos').forEach(function (g) { if (g.fecha > u.fecha && g.medio === 'efectivo') { if (g.tipo === 'aporte') c.aportes += g.monto; else c.salidas += g.monto; } });
+  c.esperado = redondo_(c.fondo + c.ventas + c.cobros + c.aportes - c.salidas);
+  return c;
+}
+function cerrarCaja_(p, s) {
+  var ss = planilla_(s.negocio), contado = redondo_(numero_(p.contado)), deja = redondo_(numero_(p.deja));
+  if (p.contado === '' || p.contado === undefined || contado < 0) throw error_('Poné cuánto efectivo contaste.');
+  if (deja < 0 || deja > contado) throw error_('Lo que dejás en la caja no puede superar lo contado.');
+  var c = caja_(ss, tabla_(ss, 'Pedidos', 3000)), dif = redondo_(contado - c.esperado);
+  poner_(ss, 'Cierres', { id: nuevoId_(), fecha: ahora_(), desde: c.desde, fondo: c.fondo, ventas: c.ventas, cobros: c.cobros, aportes: c.aportes, salidas: c.salidas,
+    esperado: c.esperado, contado: contado, diferencia: dif, deja: deja, usuario: s.nombre });
+  return s.rol === 'dueno' ? { diferencia: dif, esperado: c.esperado } : {};
+}
+function resumen_(p, s) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(p.desde) || !/^\d{4}-\d\d-\d\d$/.test(p.hasta)) throw error_('Elegí las fechas.');
+  var ss = planilla_(s.negocio), hasta = p.hasta + ' 99', r = { total: 0, cantidad: 0, envios: 0, sinCobrar: 0, gastos: 0, medios: {}, tipos: {}, dias: {}, platos: {} };
+  function dentro(f) { return f >= p.desde && f < hasta; }
+  var l = tabla_(ss, 'Pedidos').filter(function (o) { return dentro(o.fecha) && o.estado !== 'cancelado' && o.estado !== 'nuevo'; });
+  l.forEach(function (o) {
+    r.total += o.total; r.cantidad++; r.envios += o.envio;
+    if (o.pagado) r.medios[o.medio] = (r.medios[o.medio] || 0) + o.total; else r.sinCobrar += o.total;
+    r.tipos[o.tipo] = (r.tipos[o.tipo] || 0) + o.total;
+    var d = o.fecha.slice(0, 10); r.dias[d] = (r.dias[d] || 0) + o.total;
+    json_(o.items, []).forEach(function (i) { var k = (i.m ? '½ ' : '') + i.n, x = r.platos[k] || (r.platos[k] = { cantidad: 0, total: 0, u: i.u }); x.cantidad = Math.round((x.cantidad + i.q) * 1000) / 1000; x.total += Math.round(i.q * i.precio); });
+  });
+  tabla_(ss, 'Gastos').forEach(function (g) { if (g.tipo === 'gasto' && dentro(g.fecha)) r.gastos += g.monto; });
+  r.pedidos = l.slice(-300).reverse().map(paraPantalla_);
+  return r;
+}
