@@ -25,7 +25,7 @@ h1,h2,b,.p{font-family:var(--f),Arial,sans-serif;font-weight:var(--w);line-heigh
 .cambia .cuerpo,.cambia .cat{opacity:0}@media(prefers-reduced-motion:no-preference){.cuerpo,.cat{transition:opacity .45s}}
 #ini{position:fixed;right:3vmin;bottom:3vmin;font:600 18px Figtree,Arial;padding:14px 22px;border:0;border-radius:10px;background:#111;color:#fff;cursor:pointer;z-index:9}.msj{height:100%;display:grid;place-items:center;text-align:center;font-size:calc(var(--u)*4)}
 </style></head><body><div id="t"><p class="msj">Cargando el menú…</p></div><button id="ini">Pantalla completa</button>
-<script src="config.js"></script><script src="qrcode.js"></script><script>
+<script src="version.js?v=3"></script><script src="config.js?v=3"></script><script src="qrcode.js?v=3"></script><script>
 /* Código simple a propósito: tiene que andar en navegadores viejos de televisores */
 (function () {
   'use strict';
@@ -41,7 +41,7 @@ h1,h2,b,.p{font-family:var(--f),Arial,sans-serif;font-weight:var(--w);line-heigh
     if (demo) {
       var correr = function () { try { var g = null; try { g = JSON.parse(localStorage.getItem('rot_demo2')); } catch (e) { g = null; } var s = window.Demo.arrancar(codigo, g); if (!g) { window.Demo.sembrar(s); try { localStorage.setItem('rot_demo2', JSON.stringify(s.m.E)); } catch (e) { /* nada */ } } bien(s.pedir(d)); } catch (e) { mal(e); } };
       if (codigo) return correr();
-      var sc = document.createElement('script'); sc.src = 'demo.js'; sc.onload = function () { fetch('Codigo.txt').then(function (r) { return r.text(); }).then(function (x) { codigo = x; correr(); }); }; document.head.appendChild(sc); return;
+      var sc = document.createElement('script'); sc.src = 'demo.js?v=' + window.VERSION_APP; sc.onload = function () { fetch('Codigo.txt?v=' + window.VERSION_APP).then(function (r) { return r.text(); }).then(function (x) { codigo = x; correr(); }); }; document.head.appendChild(sc); return;
     }
     fetch(window.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(d) }).then(function (r) { return r.json(); }).then(bien, mal);
   }

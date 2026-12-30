@@ -14,8 +14,8 @@ const leerLocal = k => { try { return JSON.parse(localStorage.getItem(k)); } cat
 let demoListo = null, codigoDemo = '', demoMemoria = null;
 async function servidorDemo() {
   if (!demoListo) demoListo = (async () => {
-    if (!window.Demo) await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'demo.js'; s.onload = ok; s.onerror = mal; document.head.append(s); });
-    codigoDemo = await (await fetch('Codigo.txt')).text();
+    if (!window.Demo) await new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'demo.js?v=' + window.VERSION_APP; s.onload = ok; s.onerror = mal; document.head.append(s); });
+    codigoDemo = await (await fetch('Codigo.txt?v=' + window.VERSION_APP)).text();
   })();
   await demoListo;
   let g = leerLocal('rot_demo2') || demoMemoria;

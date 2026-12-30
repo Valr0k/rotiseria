@@ -105,3 +105,4 @@ dialog.grande{width:min(900px,calc(100vw - 1.2rem))}.alcanza{font-weight:600;col
 details{margin-bottom:1rem}summary{font-weight:600;padding:.6rem 0;cursor:pointer}
 .venta>*{min-width:0}.previa b{white-space:normal;text-align:right}.previa p>span{flex:1 1 40%}#cats .renglon{gap:.4rem;padding:.55rem .7rem}#cats button{padding:.4rem .7rem}
 @media(max-width:600px){.renglon{gap:.6rem}.renglon button{padding:.4rem .65rem}.hoja td:first-child input{min-width:128px}.hoja input{min-width:74px;padding:.4rem}.hoja td,.hoja th{padding:.15rem}}
+[hidden]{display:none!important}
