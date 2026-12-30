@@ -45,7 +45,7 @@ function verPedido() {
   const c = M.config, d = leerLocal(K_DATOS) || {}, envios = c.conEnvio === 'si' && M.zonas.length; let tipo = c.retiro === 'si' && !(envios && d.tipo === 'envio') ? 'retiro' : 'envio';
   const dlg = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>Tu pedido</h2><div id="renglones"></div><form><div class="seg" ${c.retiro === 'si' && envios ? '' : 'hidden'}><button type="button" data-tipo="retiro">Paso a buscar</button><button type="button" data-tipo="envio">Con envío</button></div>
   <label>Tu nombre<input name="nombre" required maxlength="60" autocomplete="name" value="${esc(d.nombre)}"></label><label>Teléfono<input name="telefono" type="tel" required maxlength="30" autocomplete="tel" value="${esc(d.telefono)}"></label>
-  <div id="envio"><label>Zona<select name="zona"><option value="">Elegí tu zona</option>${M.zonas.map(z => `<option value="${z.id}" ${z.id === d.zona ? 'selected' : ''}>${esc(z.nombre)} · ${z.costo ? plata(z.costo) : 'sin cargo'}${z.minimo ? ` (mínimo ${plata(z.minimo)})` : ''}</option>`).join('')}</select></label><label>Dirección<input name="direccion" maxlength="160" autocomplete="street-address" value="${esc(d.direccion)}" placeholder="Calle, número, piso y depto"></label></div>
+  <div id="envio"><label>Zona<select name="zona"><option value="">Elegí tu zona</option>${M.zonas.map(z => `<option value="${z.id}" ${z.id === d.zona ? 'selected' : ''}>${esc(z.nombre)} · ${z.costo ? plata(z.costo) : 'sin cargo'}${z.minimo ? ` (mínimo ${plata(z.minimo)})` : ''}</option>`).join('')}</select></label>${camposDir(d.direccion)}</div>
   <label>¿Cómo vas a pagar?<select name="medio">${(c.medios || 'efectivo').split(',').filter(m => MEDIO[m] && m !== 'fiado').map(m => `<option value="${m}">${MEDIO[m]}</option>`).join('')}</select></label>
   <label>Aclaraciones <small>(opcional)</small><input name="nota" maxlength="200" placeholder="Ej.: pago con $20.000"></label>
   <div class="total cond"><span>Total</span><span class="num" id="tot"></span></div><button class="pri cta ancho">Enviar pedido</button></form>`);
@@ -53,14 +53,14 @@ function verPedido() {
   const ver = () => {
     if (!carrito.length) return dlg.close();
     $('#renglones', dlg).innerHTML = carrito.map((i, k) => `<div class="linea"><b>${i.m ? '½ ' : ''}${esc(plato(i.p).nombre)}</b><span class="num">${plata(precio(i) * i.q)}</span><div class="fila"><span class="pasos"><button data-q="-1" data-k="${k}" aria-label="Menos">−</button><span class="num">${num(i.q)}${plato(i.p).modo === 'kg' && !i.m ? ' kg' : ''}</span><button data-q="1" data-k="${k}" aria-label="Más">+</button></span><input class="campo" style="flex:1;min-width:120px;margin:0" data-nota="${k}" maxlength="100" value="${esc(i.nota)}" placeholder="Aclaración" aria-label="Aclaración para ${esc(plato(i.p).nombre)}"></div></div>`).join('');
-    $$('[data-tipo]', dlg).forEach(b => { b.classList.toggle('si', b.dataset.tipo === tipo); b.setAttribute('aria-pressed', b.dataset.tipo === tipo); }); $('#envio', dlg).hidden = tipo !== 'envio'; f.zona.required = f.direccion.required = tipo === 'envio';
+    $$('[data-tipo]', dlg).forEach(b => { b.classList.toggle('si', b.dataset.tipo === tipo); b.setAttribute('aria-pressed', b.dataset.tipo === tipo); }); $('#envio', dlg).hidden = tipo !== 'envio'; f.zona.required = f.calle.required = tipo === 'envio';
     $('#tot', dlg).textContent = plata(suma() + (zona()?.costo || 0));
   };
   dlg.addEventListener('click', e => { const q = e.target.closest('[data-q]'), t = e.target.closest('[data-tipo]'); if (q) { const i = carrito[q.dataset.k]; cambiar(i.p, i.m, Number(q.dataset.q)); ver(); } if (t) { tipo = t.dataset.tipo; ver(); } });
   dlg.addEventListener('input', e => { if (e.target.dataset.nota) { carrito[e.target.dataset.nota].nota = e.target.value; guardarLocal(K_CARRITO, carrito); } if (e.target.name === 'zona') ver(); });
   dlg.addEventListener('close', pintar);
   f.addEventListener('submit', e => {
-    e.preventDefault(); const x = Object.fromEntries(new FormData(f)); guardarLocal(K_DATOS, { ...x, tipo, nota: undefined });
+    e.preventDefault(); const x = Object.fromEntries(new FormData(f)); x.direccion = armarDir(x); PARTES_DIR.forEach(q => delete x[q[0]]); guardarLocal(K_DATOS, { ...x, tipo, nota: undefined });
     ocupado($('.pri', f), async () => {
       const firma = JSON.stringify([x, tipo, carrito]); if (enviando?.firma !== firma) enviando = { firma, id: idNuevo() }; // reintentar no duplica
       const lineas = carrito.map(i => `• ${num(i.q)} × ${i.m ? '½ ' : ''}${plato(i.p).nombre}${i.nota ? ' (' + i.nota + ')' : ''}`).join('\n');

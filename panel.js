@@ -14,12 +14,13 @@ const alcanza = p => { const r = receta(p).filter(x => de('insumos', x.i)); retu
 const txtAlcanza = p => { const n = alcanza(p); return n === null ? '' : `<span class="alcanza ${n < 4 ? 'poco' : ''}">Alcanza para ${num(n)}${p.modo === 'kg' ? ' kg' : ''}</span>`; };
 const pocos = () => D.insumos.filter(i => i.stock <= i.minimo);
 const urlTele = () => baseUrl() + 'tele.html?n=' + NEG + (PARAM.get('demo') ? '&demo=1' : '');
-const ESTADO = { nuevo: 'Nuevo', preparando: 'En preparación', listo: 'Listo', camino: 'En camino', entregado: 'Entregado', cancelado: 'Cancelado' };
+const ESTADO = { nuevo: 'Nuevo', preparando: 'En preparación', listo: 'Listo', camino: 'En delivery', entregado: 'Entregado', cancelado: 'Cancelado' };
 const TIPO = { mostrador: 'Mostrador', retiro: 'Retira', envio: 'Envío' };
-const VISTAS = [['inicio', 'Inicio'], ['pedidos', 'Pedidos'], ['vender', 'Vender'], ['menu', 'Menú'], ['insumos', 'Stock'], ['caja', 'Caja'], ['clientes', 'Clientes'], ['ventas', 'Ventas', '', 1], ['zonas', 'Envíos', '', 1], ['qr', 'Tele y QR'], ['ajustes', 'Ajustes']];
+const VISTAS = [['inicio', 'Inicio'], ['pedidos', 'Pedidos'], ['delivery', 'Delivery'], ['vender', 'Vender'], ['menu', 'Menú'], ['insumos', 'Stock'], ['caja', 'Caja'], ['clientes', 'Clientes'], ['ventas', 'Ventas', '', 1], ['zonas', 'Zonas de envío', '', 1], ['qr', 'Tele y QR'], ['ajustes', 'Ajustes']];
+const ABAJO = ['inicio', 'pedidos', 'delivery', 'vender'];
 const ICO = {
   inicio: 'M3 11 12 4l9 7M5 10v10h5v-6h4v6h5V10', pedidos: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', vender: 'M3 4h2l2.5 11h10L20 7H6M9 20h.01M17 20h.01', menu: 'M7 3v7a2 2 0 0 0 4 0V3M9 12v9M16 3c-2 2-2.500 5-2.500 9H17V3zM17 12v9', insumos: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
-  caja: 'M3 7h18v11H3zM12 15a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M6 10v5M18 10v5', clientes: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M3 20c0-4 2.500-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500c2 .8 3 2.700 3 5.500', ventas: 'M4 20V10M10 20V4M16 20v-7M21 20H3', zonas: 'M2 6h12v10H2zM14 10h4l3 3v3h-7M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4', qr: 'M3 5h18v11H3zM8 20h8M12 16v4', ajustes: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5',
+  caja: 'M3 7h18v11H3zM12 15a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M6 10v5M18 10v5', clientes: 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M3 20c0-4 2.500-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500c2 .8 3 2.700 3 5.500', ventas: 'M4 20V10M10 20V4M16 20v-7M21 20H3', delivery: 'M2 6h12v10H2zM14 10h4l3 3v3h-7M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4', zonas: 'M12 21s7-6.5 7-11.5a7 7 0 0 0-14 0C5 14.5 12 21 12 21M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5', qr: 'M3 5h18v11H3zM8 20h8M12 16v4', ajustes: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5',
   camara: 'M4 8h4l2-3h4l2 3h4v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7',
   mas: 'M5 12h.01M12 12h.01M19 12h.01', salir: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4', sumar: 'M12 5v14M5 12h14', lista: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', lapiz: 'M4 20h4L19 9l-4-4L4 16z', subir: 'M12 20V5M6 11l6-6 6 6', bolsa: 'M5 8h14l-1 13H6zM9 8a3 3 0 0 1 6 0', gasto: 'M12 4v15M6 13l6 6 6-6', contar: 'M5 12l4 4L19 6', reloj: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2'
 };
@@ -59,10 +60,10 @@ const hacer = (boton, accion, datos, dicho) => ocupado(boton, async () => { cons
 /* ---------- Estructura ---------- */
 const visibles = () => VISTAS.filter(v => !v[3] || dueno());
 function menuLado() {
-  const n = D.pedidos.filter(p => p.estado === 'nuevo').length, p = pocos().length, g = v => v === 'pedidos' && n ? `<span class="globo">${n}</span>` : v === 'insumos' && p ? `<span class="globo" title="Queda poco">${p}</span>` : '';
+  const n = D.pedidos.filter(p => p.estado === 'nuevo').length, p = pocos().length, enCalle = D.pedidos.filter(x => x.estado === 'camino').length, g = v => v === 'delivery' && enCalle ? `<span class="globo">${enCalle}</span>` : v === 'pedidos' && n ? `<span class="globo">${n}</span>` : v === 'insumos' && p ? `<span class="globo" title="Queda poco">${p}</span>` : '';
   const b = v => `<button data-vista="${v[0]}" class="${vista === v[0] ? 'si' : ''}" ${vista === v[0] ? 'aria-current="page"' : ''}>${ico(v[0])}<span>${v[1]}</span>${g(v[0])}</button>`;
   $('.lado').innerHTML = `<div class="marca-lado">${cfg('logo') ? `<img data-foto="${cfg('logo')}" alt="">` : `<span class="inicial">${esc(cfg('nombre').charAt(0).toUpperCase())}</span>`}<h2>${esc(cfg('nombre'))}</h2></div>` + visibles().map(b).join('') + `<button data-h="salir" class="fin">${ico('salir')}<span>Salir</span></button>`;
-  const abajo = visibles().slice(0, 4), otra = !abajo.some(v => v[0] === vista);
+  const abajo = visibles().filter(v => ABAJO.includes(v[0])), otra = !abajo.some(v => v[0] === vista);
   $('.abajo').innerHTML = abajo.map(b).join('') + `<button data-h="mas" class="${otra ? 'si' : ''}">${ico('mas')}<span>Más</span>${p ? '<span class="globo punto"></span>' : ''}</button>`; ponerFotos(NEG, $('.lado'));
   document.title = (n ? `(${n}) ` : '') + cfg('nombre');
 }
@@ -79,13 +80,17 @@ const espera = p => { const m = minutos(p.fecha); return `<span class="espera ${
 
 function siguiente(p) { return p.estado === 'nuevo' ? ['preparando', 'Aceptar'] : p.estado === 'preparando' ? (p.tipo === 'mostrador' ? ['entregado', 'Entregar'] : ['listo', 'Está listo']) : p.estado === 'listo' && p.tipo === 'envio' ? ['camino', 'Salió'] : ['entregado', 'Entregado']; }
 const itemTxt = i => `${num(i.q)}${i.u === 'kg' && !i.m ? ' kg' : ' ×'} ${i.m ? '½ ' : ''}${i.u === 'docena' ? 'doc. ' : ''}${i.n}`;
+function domicilio(p) {
+  const d = partirDir(p.direccion), tel = p.telefono.replace(/[^\d+]/g, '');
+  return `<div class="domi">${ico('delivery')}<div><b>${esc(d.calle)}</b>${d.piso ? `<span>Piso y depto: <b>${esc(d.piso)}</b></span>` : ''}${d.entre ? `<span>Entre ${esc(d.entre)}</span>` : ''}${d.ref ? `<span>${esc(d.ref)}</span>` : ''}${p.zona ? `<span class="nota">${esc(p.zona)}</span>` : ''}${p.estado === 'camino' ? `<span class="fila"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(d.calle)}" target="_blank" rel="noopener">Ver mapa</a>${tel ? `<a href="tel:${esc(tel)}">Llamar</a>` : ''}</span>` : ''}</div></div>`;
+}
 function tarjetaPedido(p) {
   const s = siguiente(p), fin = ['entregado', 'cancelado'].includes(p.estado);
   return `<article class="ped ${p.estado}"><header><b class="cond">#${p.numero}</b><div><strong>${esc(p.cliente || TIPO[p.tipo])}</strong><span class="nota">${TIPO[p.tipo]}${p.origen === 'web' ? ' · Pidió por la web' : ''}</span></div>${espera(p)}</header>
   <ul>${p.items.map(i => `<li><b>${num(i.q)}${i.u === 'kg' && !i.m ? ' kg' : ''}</b><span>${i.m ? '½ ' : ''}${i.u === 'docena' ? 'doc. ' : ''}${esc(i.n)}${i.nota ? `<i>${esc(i.nota)}</i>` : ''}</span></li>`).join('')}</ul>${p.nota ? `<p class="aclara">${esc(p.nota)}</p>` : ''}
-  ${p.direccion ? `<p class="dato">${ico('zonas')}<span><b>${esc(p.direccion)}</b>${p.zona ? '<br>' + esc(p.zona) : ''}</span></p>` : ''}
-  <div class="plata"><span class="sello ${p.pagado ? 'ok' : 'no'}">${p.pagado ? 'Cobrado · ' + MEDIO[p.medio] : 'Falta cobrar'}</span><b class="cond num">${plata(p.total)}</b></div>
-  <footer>${fin ? '' : `<button class="pri" data-estado="${s[0]}" data-id="${p.id}">${s[1]}</button>`}${!p.pagado && !['nuevo', 'cancelado'].includes(p.estado) ? `<button class="${fin ? 'pri' : ''}" data-cobrar="${p.id}">Cobrar</button>` : ''}<button data-pedido="${p.id}" aria-label="Más opciones del pedido ${p.numero}">${ico('mas')}</button></footer></article>`;
+  ${p.direccion ? domicilio(p) : ''}
+  <div class="plata">${p.estado === 'camino' ? llave(p.pagado, `data-pago="${p.id}"`, p.pagado ? 'Pagado · ' + MEDIO[p.medio] : 'Falta pagar') : `<span class="sello ${p.pagado ? 'ok' : 'no'}">${p.pagado ? 'Cobrado · ' + MEDIO[p.medio] : 'Falta cobrar'}</span>`}<b class="cond num">${plata(p.total)}</b></div>
+  <footer>${fin ? '' : `<button class="pri" data-estado="${s[0]}" data-id="${p.id}">${s[1]}</button>`}${!p.pagado && !['nuevo', 'cancelado', 'camino'].includes(p.estado) ? `<button class="${fin ? 'pri' : ''}" data-cobrar="${p.id}">Cobrar</button>` : ''}<button data-pedido="${p.id}" aria-label="Más opciones del pedido ${p.numero}">${ico('mas')}</button></footer></article>`;
 }
 const PANTALLAS = {
   inicio() {
@@ -94,19 +99,23 @@ const PANTALLAS = {
     const top = Object.entries(platos).sort((a, b) => b[1].q - a[1].q).slice(0, 5), max = top.length ? top[0][1].q : 1, faltan = pocos(), pl = D.platos.filter(p => !p.oculto && alcanza(p) !== null && alcanza(p) < 6).sort((a, b) => alcanza(a) - alcanza(b)).slice(0, 6), dia = new Date().toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: 'numeric', month: 'long' });
     return `<div class="titulo"><div><p class="nota dia">${esc(dia)}</p><h1>${esc(cfg('nombre'))}</h1></div>${dueno() ? llave(cfg('pedidosWeb') === 'si', 'data-web', cfg('pedidosWeb') === 'si' ? 'Recibiendo pedidos web' : 'Pedidos web pausados') : ''}</div>
     ${dueno() ? `<div class="portada"><button class="hoy" data-vista="ventas"><span>Vendiste hoy</span><b class="cond num">${plata(total)}</b><span>${l.length} ${l.length === 1 ? 'pedido' : 'pedidos'}${l.length ? ' · ' + plata(total / l.length) + ' en promedio' : ''}</span></button><button class="efe" data-vista="caja"><span>Efectivo en caja</span><b class="cond num">${plata(D.caja.esperado)}</b><span>${D.caja.desde ? 'Último cierre ' + fecha(D.caja.desde) + ' ' + hora(D.caja.desde) : 'Sin cierres todavía'}</span></button></div>` : ''}
-    <div class="estados"><button data-col="nuevo" class="${cu(['nuevo']) ? 'alerta' : ''}"><b class="cond">${cu(['nuevo'])}</b><span>Nuevos</span></button><button data-col="preparando"><b class="cond">${cu(['preparando'])}</b><span>En cocina</span></button><button data-col="listo"><b class="cond">${cu(['listo', 'camino'])}</b><span>Listos</span></button></div>
+    <div class="estados"><button data-col="nuevo" class="${cu(['nuevo']) ? 'alerta' : ''}"><b class="cond">${cu(['nuevo'])}</b><span>Nuevos</span></button><button data-col="preparando"><b class="cond">${cu(['preparando'])}</b><span>En cocina</span></button><button data-col="listo"><b class="cond">${cu(['listo'])}</b><span>Listos</span></button><button data-vista="delivery"><b class="cond">${cu(['camino'])}</b><span>Delivery</span></button></div>
     <div class="accesos">${botonI('nuevaVenta', 'vender', 'Vender', 'pri')}${botonI('comprar', 'bolsa', 'Cargar compra')}${dueno() ? botonI('catalogo', 'menu', 'Elegir comidas') + botonI('gasto', 'gasto', 'Anotar gasto') : botonI('cliente', 'sumar', 'Nuevo cliente') + botonI('cerrarCaja', 'caja', 'Cerrar caja')}</div>
     <div class="mitades"><section class="tarjeta"><h2>Lo que más salió hoy</h2>${top.map(([n, x]) => `<div class="tope"><div><span>${esc(n)}</span><div class="barra" style="width:${Math.max(4, x.q / max * 100)}%"></div></div><b class="cond">${num(x.q)}</b></div>`).join('') || '<p class="nota">Cuando vendas algo, lo vas a ver acá.</p>'}</section>
     <section class="tarjeta"><div class="fila entre"><h2>Se está por terminar</h2><button class="link" data-vista="insumos">Ver stock</button></div>${pl.map(p => `<div class="tope">${imagen(p, 'mini')}<div><span>${esc(p.nombre)}</span></div><b class="cond ${alcanza(p) < 1 ? 'rojo' : ''}">${alcanza(p) < 1 ? 'No hay' : 'Quedan ' + num(alcanza(p))}</b></div>`).join('')}${!pl.length ? faltan.map(i => `<div class="tope"><div><span>${esc(i.nombre)}</span></div><b class="cond rojo">${num(i.stock)} ${esc(i.unidad)}</b></div>`).join('') || '<p class="nota">Tenés stock de todo.</p>' : ''}</section></div>`;
   },
   pedidos() {
     const l = [...D.pedidos].sort((a, b) => a.fecha < b.fecha ? -1 : 1), act = e => l.filter(p => e.includes(p.estado)), fin = act(['entregado', 'cancelado']).reverse();
-    const cols = [['nuevo', 'Nuevos', act(['nuevo']), 'Los pedidos de la web entran acá y suena un aviso.'], ['preparando', 'En cocina', act(['preparando']), 'No hay nada en preparación.'], ['listo', 'Listos', act(['listo', 'camino']), 'Nada para entregar.']], deben = fin.filter(p => p.estado === 'entregado' && !p.pagado);
+    const cols = [['nuevo', 'Nuevos', act(['nuevo']), 'Los pedidos de la web entran acá y suena un aviso.'], ['preparando', 'En cocina', act(['preparando']), 'No hay nada en preparación.'], ['listo', 'Listos', act(['listo']), 'Nada para entregar.']], deben = fin.filter(p => p.estado === 'entregado' && !p.pagado);
     if (deben.length) cols.push(['debe', 'Sin cobrar', deben, '']);
     const ver = cols.some(c => c[0] === columna) ? columna : (cols.find(c => c[2].length) || cols[0])[0];
     return titulo('Pedidos', botonI('nuevaVenta', 'sumar', 'Nuevo pedido', 'pri')) + `<div class="solapas">${cols.map(c => `<button data-col="${c[0]}" class="${ver === c[0] ? 'si' : ''}" aria-pressed="${ver === c[0]}">${c[1]} <b>${c[2].length}</b></button>`).join('')}</div>
       <div class="tablero" style="--n:${cols.length}">${cols.map(c => `<section class="col ${c[0]} ${ver === c[0] ? 'ver' : ''}"><h2>${c[1]} <b>${c[2].length}</b></h2>${c[2].map(tarjetaPedido).join('') || `<p class="nota hueco">${c[3]}</p>`}</section>`).join('')}</div>
       <h2 class="sub">Terminados</h2><div class="lista">${fin.filter(p => p.pagado || p.estado === 'cancelado').slice(0, 40).map(filaPedido).join('') || '<p class="vacio">Todavía no hay pedidos terminados.</p>'}</div>`;
+  },
+  delivery() {
+    const l = D.pedidos.filter(p => p.estado === 'camino').sort((a, b) => a.fecha < b.fecha ? -1 : 1), debe = l.filter(p => !p.pagado), ok = l.filter(p => p.pagado), g = (t, x) => x.length ? `<h2 class="sub">${t} (${x.length})</h2><div class="reparto">${x.map(tarjetaPedido).join('')}</div>` : '';
+    return titulo('Delivery') + (l.length ? `<div class="portada"><div class="hoy"><span>Falta cobrar en la calle</span><b class="cond num">${plata(debe.reduce((t, p) => t + p.total, 0))}</b><span>${debe.length} ${debe.length === 1 ? 'pedido' : 'pedidos'} sin pagar</span></div><div class="efe"><span>En la calle</span><b class="cond num">${l.length}</b><span>${ok.length} ya ${ok.length === 1 ? 'pagado' : 'pagados'}</span></div></div>` + g('Falta pagar', debe) + g('Ya pagaron', ok) : '<div class="tarjeta vacio">No hay pedidos en la calle. Cuando tocás «Salió» en un envío, pasa acá.</div>');
   },
   vender() {
     const f = filtro.toLowerCase(), l = D.platos.filter(p => !p.oculto && (!catVenta || p.categoria === catVenta) && (!f || p.nombre.toLowerCase().includes(f)));
@@ -180,7 +189,7 @@ function cuenta() {
   return `<h2>Cuenta</h2>${V.items.map((i, k) => `<div class="linea"><b>${i.m ? '½ ' : ''}${esc(i.n || de('platos', i.p)?.nombre)}</b><span class="num">${plata(precioItem(i) * i.q)}</span><div class="fila"><span class="pasos"><button data-q="-1" data-k="${k}" aria-label="Menos">−</button><span class="num">${num(i.q)}</span><button data-q="1" data-k="${k}" aria-label="Más">+</button></span><button class="link" data-nota="${k}">${i.nota ? esc(i.nota) : 'Aclaración'}</button></div></div>`).join('')}<br>
   <div class="seg">${Object.entries(TIPO).map(([k, t]) => `<button data-tipo="${k}" class="${V.tipo === k ? 'si' : ''}" aria-pressed="${V.tipo === k}">${t}</button>`).join('')}</div>
   <label>Cliente<input data-v="cliente" list="clientes" value="${esc(V.cliente)}" autocomplete="off" placeholder="${V.tipo === 'mostrador' ? 'Opcional' : 'Nombre'}"></label><datalist id="clientes">${D.clientes.map(c => `<option value="${esc(c.nombre)}">`).join('')}</datalist>
-  ${V.tipo !== 'mostrador' ? `<label>Teléfono<input data-v="telefono" type="tel" value="${esc(V.telefono)}"></label>` : ''}${V.tipo === 'envio' ? `<label>Dirección<input data-v="direccion" value="${esc(V.direccion)}"></label><label>Zona<select data-v="zona"><option value="">${V.editando?.zona ? esc(V.editando.zona) + ' · ' + plata(V.editando.envio) : 'Sin costo de envío'}</option>${D.zonas.map(z => `<option value="${z.id}" ${V.zona === z.id ? 'selected' : ''}>${esc(z.nombre)} · ${plata(z.costo)}</option>`).join('')}</select></label>` : ''}
+  ${V.tipo !== 'mostrador' ? `<label>Teléfono<input data-v="telefono" type="tel" value="${esc(V.telefono)}"></label>` : ''}${V.tipo === 'envio' ? `${camposDir(V.direccion, 'data-dir')}<label>Zona<select data-v="zona"><option value="">${V.editando?.zona ? esc(V.editando.zona) + ' · ' + plata(V.editando.envio) : 'Sin costo de envío'}</option>${D.zonas.map(z => `<option value="${z.id}" ${V.zona === z.id ? 'selected' : ''}>${esc(z.nombre)} · ${plata(z.costo)}</option>`).join('')}</select></label>` : ''}
   <div class="dos"><label>Descuento $<input data-v="descuento" type="number" min="0" inputmode="numeric" value="${V.descuento || ''}"></label><label>Nota<input data-v="nota" value="${esc(V.nota)}"></label></div>
   <div class="total cond"><span>Total</span><span class="num" id="totalV">${plata(totalVenta())}</span></div>
   ${V.editando ? boton('guardarCambio', 'Guardar cambios', 'pri ancho') : `${boton('cobrarVenta', 'Cobrar', 'pri ancho')}<br><br>${boton('tomarPedido', 'Tomar pedido y cobrar después', 'ancho')}`}`;
@@ -189,6 +198,7 @@ function sumar(id, m) {
   const p = de('platos', id); let i = V.items.find(x => x.p === id && !!x.m === !!m && !x.nota), viejo = V.editando?.items.find(x => x.p === id && !!x.m === !!m);
   const paso = p.modo === 'kg' && !m ? .25 : 1; if (i) i.q = Math.round((i.q + paso) * 1000) / 1000; else V.items.push({ p: id, n: p.nombre, m: m ? 1 : 0, q: p.modo === 'kg' && !m ? .5 : 1, nota: '', ...(viejo ? { precio: viejo.precio } : {}) }); pintar();
 }
+const faltaDir = () => { if (V.tipo !== 'envio' || partirDir(V.direccion).calle) return false; avisar('Falta la calle y el número del envío.', true); $('[data-dir=calle]')?.focus(); return true; };
 const datosVenta = () => ({ id: V.id, items: V.items.map(i => i.libre ? i : { p: i.p, m: i.m, q: i.q, nota: i.nota }), tipo: V.tipo, cliente: V.cliente, telefono: V.telefono, direccion: V.direccion, zona: V.zona, nota: V.nota, descuento: V.descuento, clienteId: V.clienteId });
 function pedirMedio(total, clienteId, f, extra = '') {
   const d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>Cobrar ${plata(total)}</h2><label>Con cuánto paga <small>(para el vuelto)</small><input type="number" id="paga" inputmode="numeric"></label><p id="vuelto" class="cond" style="font-size:1.4rem;min-height:1.8rem"></p>${extra}<div class="grilla">${Object.entries(MEDIO).map(([k, t]) => `<button data-m="${k}" style="min-height:60px">${t}</button>`).join('')}</div><div id="fiar" hidden><br><label>Cliente<select><option value="">Elegí a quién le fiás</option>${D.clientes.map(c => `<option value="${c.id}" ${c.id === clienteId ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></label><button class="pri ancho" data-m="fiado2">Anotar en su cuenta</button></div>`);
@@ -351,7 +361,7 @@ function formPlato(o, copia) {
   f.categoria.addEventListener('change', cat); cat(); activarCaja(d, 'lleva', false, x => `${num(x.c)} ${esc(unidadDe(x))}${x.i && x.c > 0 ? ` · alcanza para ${num(Math.max(0, Math.floor(x.i.stock / x.c + 1e-6)))}` : ''}`);
   $('#copiar', d)?.addEventListener('click', () => { d.close(); formPlato(null, o); });
 }
-const formCliente = o => formulario(o ? 'Editar cliente' : 'Nuevo cliente', campo('nombre', 'Nombre', o?.nombre, 'required maxlength="80"') + campo('telefono', 'Teléfono', o?.telefono, 'type="tel"') + campo('direccion', 'Dirección', o?.direccion) + campo('nota', 'Nota', o?.nota), guardarX('clientes', o), dueno() && borrarX('clientes', o));
+const formCliente = o => formulario(o ? 'Editar cliente' : 'Nuevo cliente', campo('nombre', 'Nombre', o?.nombre, 'required maxlength="80"') + campo('telefono', 'Teléfono', o?.telefono, 'type="tel"') + camposDir(o?.direccion) + campo('nota', 'Nota', o?.nota), x => { const y = { nombre: x.nombre, telefono: x.telefono, nota: x.nota, direccion: armarDir(x) }; if (y.direccion.length > 120 && !(D.servidor >= 5)) throw new Error('El domicilio es muy largo. Acortá la referencia.'); return guardarX('clientes', o)(y); }, dueno() && borrarX('clientes', o));
 const formZona = o => formulario(o ? 'Editar zona' : 'Nueva zona', campo('nombre', 'Zona', o?.nombre, 'required maxlength="60" placeholder="Hasta 10 cuadras"') + `<div class="dos">${campo('costo', 'Costo de envío', o?.costo ?? '', PESOS)}${campo('minimo', 'Pedido mínimo', o?.minimo || '', PESOS, 'opcional')}</div>`, guardarX('zonas', o), borrarX('zonas', o));
 const formInsumo = o => formulario(o ? 'Editar insumo' : 'Nuevo insumo', campo('nombre', 'Nombre', o?.nombre, 'required maxlength="60"') + campo('unidad', 'Se cuenta en', o?.unidad || 'unidad', 'required list="unid"') + '<datalist id="unid"><option value="unidad"><option value="kg"><option value="litros"></datalist>' + `<div class="dos">${campo('stock', 'Hay ahora', o?.stock ?? 0, 'type="number" step="any"')}${campo('minimo', 'Avisar cuando queden', o?.minimo ?? 0, NUM)}</div>`, guardarX('insumos', o), borrarX('insumos', o));
 function formCategorias() {
@@ -393,16 +403,17 @@ async function verCuenta(id) {
 const irA = v => { vista = v; filtro = ''; catVenta = ''; $('.panel') && pintar(); scrollTo({ top: 0, behavior: 'instant' }); };
 const ACCIONES = {
   salir: () => alVencer(), nuevaVenta: () => { V = V.editando ? ventaVacia() : V; irA('vender'); },
-  mas() { const d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>${esc(cfg('nombre'))}</h2><div class="mas-g">${visibles().slice(4).map(v => `<button data-ir="${v[0]}">${ico(v[0])}<span>${v[1]}</span></button>`).join('')}<button data-ir="">${ico('salir')}<span>Salir</span></button></div>`); d.addEventListener('click', e => { const b = e.target.closest('[data-ir]'); if (!b) return; d.close(); b.dataset.ir ? irA(b.dataset.ir) : alVencer(); }); },
+  mas() { const d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>${esc(cfg('nombre'))}</h2><div class="mas-g">${visibles().filter(v => !ABAJO.includes(v[0])).map(v => `<button data-ir="${v[0]}">${ico(v[0])}<span>${v[1]}</span></button>`).join('')}<button data-ir="">${ico('salir')}<span>Salir</span></button></div>`); d.addEventListener('click', e => { const b = e.target.closest('[data-ir]'); if (!b) return; d.close(); b.dataset.ir ? irA(b.dataset.ir) : alVencer(); }); },
   vaciar() { const e = V.editando; V = ventaVacia(); e ? irA('pedidos') : pintar(); }, irCuenta: () => $('#cuenta').scrollIntoView(),
   catalogo: formCatalogo, comprar: formCompra, contar: formContar, presentacion: () => formPresentacion(), rapida: formRapida, planilla: formPlanilla,
   ejemploPollo(b) { ocupado(b, async () => { const r = await resolver(leerTexto('2 pata y muslo\n2 pechuga\n2 ala')); await api('guardar', { que: 'presentaciones', datos: { nombre: 'Pollo entero', contenido: JSON.stringify(r) } }); await leer(true); avisar('Listo. Si tu pollo trae otra cosa, editalo'); }); },
   libre: () => formularioLibre(), plato: () => formPlato(), categorias: formCategorias, aumentar: formAumento, insumo: () => formInsumo(), cliente: () => formCliente(), zona: () => formZona(),
   cobrarVenta() {
+    if (faltaDir()) return;
     pedirMedio(totalVenta(), V.clienteId, (b, medio, clienteId, d) => ocupado(b, async () => { const r = await api('pedidoCrear', { ...datosVenta(), clienteId, medio, entregado: $('#ya', d).checked }); d.close(); await leer(true); avisar(`Pedido #${r.pedido.numero} cobrado`); terminarVenta(r.pedido, r.pedido.estado === 'preparando'); }), `<label class="check"><input type="checkbox" id="ya" ${V.tipo === 'mostrador' ? 'checked' : ''}>Ya se lo lleva</label><br>`);
   },
-  tomarPedido(b) { ocupado(b, async () => { const r = await api('pedidoCrear', datosVenta()); await leer(true); avisar(`Pedido #${r.pedido.numero} tomado`); terminarVenta(r.pedido, true); }); },
-  guardarCambio(b) { ocupado(b, async () => { const r = await api('pedidoEditar', { ...datosVenta(), mantenerZona: true }); vista = 'pedidos'; await leer(true); avisar('Pedido cambiado'); terminarVenta(r.pedido, r.pedido.estado === 'preparando'); }); },
+  tomarPedido(b) { if (faltaDir()) return; ocupado(b, async () => { const r = await api('pedidoCrear', datosVenta()); await leer(true); avisar(`Pedido #${r.pedido.numero} tomado`); terminarVenta(r.pedido, true); }); },
+  guardarCambio(b) { if (faltaDir()) return; ocupado(b, async () => { const r = await api('pedidoEditar', { ...datosVenta(), mantenerZona: true }); vista = 'pedidos'; await leer(true); avisar('Pedido cambiado'); terminarVenta(r.pedido, r.pedido.estado === 'preparando'); }); },
   gasto: () => formulario('Gasto o retiro', `<label>Qué es<select name="tipo"><option value="gasto">Gasto del negocio</option><option value="retiro">Retiro de efectivo</option><option value="aporte">Agrego efectivo a la caja</option></select></label>${campo('concepto', 'Concepto', '', 'required maxlength="100" placeholder="Verdulería, gas, sueldo…"')}<div class="dos">${campo('monto', 'Monto', '', PESOS + ' required')}<label>Pagado con <small>(gastos)</small><select name="medio">${Object.entries(MEDIO).filter(m => m[0] !== 'fiado').map(m => `<option value="${m[0]}">${m[1]}</option>`).join('')}</select></label></div>`, x => api('gasto', x)),
   cerrarCaja: () => { const d = formulario('Cerrar caja', (dueno() ? `<p>Tiene que haber <b class="num">${plata(D.caja.esperado)}</b> en efectivo.</p><br>` : '') + campo('contado', 'Efectivo contado', '', PESOS + ' required') + campo('deja', 'Cuánto dejás para el próximo turno', '', PESOS), async x => { const r = await api('cerrarCaja', x); if (r.diferencia !== undefined) setTimeout(() => avisar(Math.abs(r.diferencia) < 1 ? 'Caja cerrada, dio justo' : `Caja cerrada. ${r.diferencia > 0 ? 'Sobraron' : 'Faltaron'} ${plata(Math.abs(r.diferencia))}`), 900); }); $('.pri', d).textContent = 'Cerrar caja'; },
   empleado: () => formEmpleado(), clave: () => formulario('Cambiar mi clave', campo('actual', 'Clave actual', '', 'type="password" required autocomplete="current-password"') + campo('nueva', 'Clave nueva', '', 'type="password" required minlength="6" autocomplete="new-password"', '6 caracteres o más'), async x => { sesion.pase = (await api('cambiarClave', x)).pase; guardarLocal(K_SES(), sesion); }),
@@ -417,7 +428,16 @@ $('#app').addEventListener('click', e => {
   if (x.vista) irA(x.vista); else if (x.col) { columna = x.col; vista === 'pedidos' ? pintar() : irA('pedidos'); }
   else if ('web' in x) hacer(b, 'guardarConfig', { datos: { pedidosWeb: cfg('pedidosWeb') === 'si' ? 'no' : 'si' } }, cfg('pedidosWeb') === 'si' ? 'Pausaste los pedidos web' : 'Ya recibís pedidos web');
   else if (x.h) ACCIONES[x.h](b);
-  else if (x.estado) { const p = de('pedidos', x.id), nuevo = p.estado === 'nuevo'; hacer(b, 'pedidoEstado', { id: x.id, estado: x.estado }).then(r => { if (r && nuevo && cfg('comandaAuto') === 'si') imprimirTicket(r.pedido, true); }); }
+  else if (x.estado === 'entregado' && de('pedidos', x.id).estado === 'camino' && !de('pedidos', x.id).pagado ) { // salió a la calle sin pagar: se pregunta antes de cerrar
+    const p = de('pedidos', x.id), d = abrirDialogo(`<button class="x" data-cerrar aria-label="Cerrar">×</button><h2>¿Ya pagó ${esc(p.cliente || 'el pedido #' + p.numero)}?</h2><p>El pedido figura sin pagar: <b class="num">${plata(p.total)}</b></p><br><div class="fila"><button class="pri" data-r="si">Sí, anotar el pago</button><button data-r="no">No, entregado sin pagar</button></div>`), entregar = b => hacer(b, 'pedidoEstado', { id: p.id, estado: 'entregado' }, 'Pedido entregado');
+    d.addEventListener('click', e => { const q = e.target.closest('[data-r]'); if (!q) return; if (q.dataset.r === 'no') return entregar(q).then(k => k && d.close()); d.close(); pedirMedio(p.total, p.clienteId, async (bt, medio, clienteId, w) => { if (await hacer(bt, 'pedidoCobrar', { id: p.id, medio, clienteId }) && await entregar()) w.close(); }); });
+  }
+  else if (x.estado) { const p = de('pedidos', x.id), nuevo = p.estado === 'nuevo'; hacer(b, 'pedidoEstado', { id: x.id, estado: x.estado }, x.estado === 'camino' ? 'Pasó a Delivery' : '').then(r => { if (r && nuevo && cfg('comandaAuto') === 'si') imprimirTicket(r.pedido, true); }); }
+  else if (x.pago) { // en Delivery: marcar si ya pagó
+    const p = de('pedidos', x.pago);
+    if (!p.pagado) pedirMedio(p.total, p.clienteId, async (bt, medio, clienteId, d) => { if (await hacer(bt, 'pedidoCobrar', { id: p.id, medio, clienteId }, 'Quedó pagado')) d.close(); });
+    else if (dueno()) hacer(null, 'pedidoAnularCobro', { id: p.id }, 'Volvió a «Falta pagar»'); else avisar('Solo el dueño puede deshacer un pago.', true);
+  }
   else if (x.cobrar) { const p = de('pedidos', x.cobrar); pedirMedio(p.total, p.clienteId, async (bt, medio, clienteId, d) => { if (await hacer(bt, 'pedidoCobrar', { id: p.id, medio, clienteId }, 'Cobrado')) d.close(); }); }
   else if (x.comanda) imprimirTicket(de('pedidos', x.comanda), true); else if (x.pedido) verPedido(x.pedido);
   else if (x.cat !== undefined) { catVenta = x.cat; pintar(); }
@@ -436,9 +456,10 @@ $('#app').addEventListener('click', e => {
 $('#app').addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'buscar') { filtro = t.value; const c = t.selectionStart; pintar(); const b = $('#buscar'); b.focus(); try { b.setSelectionRange(c, c); } catch (x) { /* nada */ } }
+  if (t.dataset.dir) V.direccion = armarDir(Object.fromEntries($$('[data-dir]').map(i => [i.dataset.dir, i.value])));
   if (t.dataset.v) {
     V[t.dataset.v] = t.value;
-    if (t.dataset.v === 'cliente') { const c = D.clientes.find(k => k.nombre === t.value); V.clienteId = c?.id || ''; if (c) { V.telefono = V.telefono || c.telefono; V.direccion = V.direccion || c.direccion; $$('[data-v=telefono],[data-v=direccion]').forEach(i => i.value = V[i.dataset.v]); } }
+    if (t.dataset.v === 'cliente') { const c = D.clientes.find(k => k.nombre === t.value); V.clienteId = c?.id || ''; if (c) { V.telefono = V.telefono || c.telefono; V.direccion = V.direccion || c.direccion; $$('[data-v=telefono]').forEach(i => i.value = V.telefono); const q = partirDir(V.direccion); $$('[data-dir]').forEach(i => i.value = q[i.dataset.dir]); } }
     $('#totalV').textContent = plata(totalVenta());
   }
 });

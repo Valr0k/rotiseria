@@ -105,7 +105,7 @@
     a('pedidoCrear', { id: id(1), tipo: 'mostrador', items: [{ p: pl['Pollo al spiedo'], q: 1 }, { p: pl['Papas fritas'], q: 2 }], medio: 'efectivo', entregado: true });
     a('pedidoCrear', { id: id(2), tipo: 'mostrador', items: [{ p: pl['Milanesa napolitana'], q: 2 }], medio: 'transferencia', entregado: true });
     a('pedidoCrear', { id: id(3), tipo: 'mostrador', cliente: 'Marta (vecina)', clienteId: cli, items: [{ p: pl['Tortilla de papas'], q: 1 }], medio: 'fiado', entregado: true });
-    a('pedidoCrear', { id: id(4), tipo: 'envio', cliente: 'Diego', telefono: '11 5555 0102', direccion: 'Belgrano 455, 2.º B', zona: z, items: [{ p: pl['Pollo con papas'], q: 1 }, { p: pl['Gaseosa 1,5 L'], q: 1 }], nota: 'Tocar el timbre dos veces' });
+    a('pedidoCrear', { id: id(4), tipo: 'envio', cliente: 'Diego', telefono: '11 5555 0102', direccion: 'Belgrano 455 · Piso 2 B · Entre Alsina y Moreno', zona: z, items: [{ p: pl['Pollo con papas'], q: 1 }, { p: pl['Gaseosa 1,5 L'], q: 1 }], nota: 'Tocar el timbre dos veces' });
     p({ accion: 'pedir', negocio: 'demo', id: id(5), nombre: 'Carla', telefono: '11 5555 0103', tipo: 'retiro', medio: 'efectivo', items: [{ p: pl['Empanadas de carne'], q: 1, m: 1, nota: 'bien cocidas' }, { p: pl['Pollo al spiedo'], q: 1, m: 1 }] });
     a('gasto', { tipo: 'gasto', concepto: 'Verdulería', monto: 8400, medio: 'efectivo' });
   }

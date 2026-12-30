@@ -170,3 +170,11 @@ label.tapa-p{margin:0}.subir{display:grid!important;place-items:center;align-con
 @media(max-width:700px){.pf{grid-template-columns:auto 1fr 1fr 40px}.pf .foto-k{grid-column:1;grid-row:1/3;height:100%}.pf label.foto-k~label:first-of-type{grid-column:2}.pf .campo~label{grid-column:auto}.kio nav button{width:auto;flex-direction:row;white-space:nowrap;font-size:.92rem;padding:.5rem .9rem}.kio nav .globo{position:static}}
 @media(max-width:620px){.entrada .tapa{grid-template-columns:1fr;padding:.8rem}.entrada .tapa img{height:100%;width:auto}}
 .fichas em{position:static;margin:0 auto}.fichas button{gap:.3rem}
+
+/* domicilio y delivery */
+.dir{display:grid;grid-template-columns:1fr 1fr;gap:0 .8rem}.dir label:first-child{grid-column:1/-1}.dir label:last-child{grid-column:1/-1}
+.domi{display:flex;gap:.6rem;background:var(--fondo);border-radius:min(var(--radio),12px);padding:.6rem .7rem;margin-bottom:.6rem}.domi>div{min-width:0;overflow-wrap:anywhere}.domi>div>b{font-size:1.08rem}.domi span{display:block}.domi .fila{display:flex;gap:1rem;margin-top:.3rem;font-weight:600}.domi a{padding:.35rem 0}
+.tablero{grid-template-columns:repeat(var(--n),minmax(232px,1fr));overflow-x:auto;padding-bottom:.4rem}.col.camino>h2{background:#7a4a1d;color:#fff}.ped.camino .plata .llave{background:var(--rojo-f);color:var(--rojo);border-color:transparent}.ped.camino .plata .llave.si{background:var(--verde-f);color:var(--ok)}
+.estados{grid-template-columns:repeat(4,1fr)}.solapas{overflow-x:auto;grid-auto-columns:minmax(max-content,1fr)!important;scrollbar-width:none}.solapas button{padding-inline:.7rem!important}
+@media(max-width:620px){.estados button{padding:.6rem .1rem!important;font-size:.82rem!important}.estados b{font-size:1.9rem}}
+.reparto{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:.8rem;align-items:start}.lado{gap:.1rem}.lado button{min-height:44px}

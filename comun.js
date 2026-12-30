@@ -52,6 +52,11 @@ function aplicarMarca(c) {
 }
 const llano = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const imagen = (p, clase = '') => p.foto ? `<img class="${clase}" data-foto="${p.foto}" alt="">` : ''; // solo fotos reales
+// Domicilio: se guarda en un solo texto («Mitre 120 · Piso 2 B · Entre Alsina y Moreno · Ref. portón verde») y se muestra en campos
+const PARTES_DIR = [['calle', '', 'Calle y número', 50, 'Mitre 120', 'address-line1'], ['piso', 'Piso ', 'Piso y depto', 12, '2 B', 'address-line2'], ['entre', 'Entre ', 'Entre calles', 40, 'Alsina y Moreno', 'off'], ['ref', 'Ref. ', 'Barrio o referencia', 30, 'Portón verde', 'off']];
+const armarDir = o => PARTES_DIR.map(([k, pre]) => { const v = String(o[k] || '').replace(/\s*·\s*/g, ' ').trim(); return v ? pre + v : ''; }).filter(Boolean).join(' · ');
+function partirDir(t) { const o = { calle: '', piso: '', entre: '', ref: '' }; String(t || '').split(' · ').forEach((x, i) => { const p = i && PARTES_DIR.find(q => q[1] && x.startsWith(q[1])); if (p) o[p[0]] = x.slice(p[1].length); else o.calle += (o.calle ? ' ' : '') + x; }); return o; }
+const camposDir = (t, atr = 'name') => { const o = partirDir(t); return `<div class="dir">${PARTES_DIR.map(([k, , l, max, ej, ac]) => `<label>${l}${k === 'calle' ? '' : ' <small>(opcional)</small>'}<input ${atr}="${k}" maxlength="${max}" autocomplete="${ac}" placeholder="${ej}" value="${esc(o[k])}"></label>`).join('')}</div>`; };
 const fotosMem = {};
 async function ponerFotos(negocio, raiz = document) {
   const imgs = $$('img[data-foto]:not([src])', raiz), poner = () => imgs.forEach(i => { const f = fotosMem[i.dataset.foto]; if (f) { i.src = f; i.classList.add('lista'); } });

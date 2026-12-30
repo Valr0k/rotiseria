@@ -1,5 +1,5 @@
 // Si el equipo guardó una versión vieja, la cambia sola. Al publicar cambios: subir este número, version.txt y los ?v= de las páginas.
-window.VERSION_APP = '6';
+window.VERSION_APP = '7';
 (function () {
   function mirar() {
     fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (v) {

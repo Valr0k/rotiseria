@@ -39,7 +39,7 @@ var EDITABLES = {
   presentaciones: { hoja: 'Presentaciones', campos: { nombre: 't60', contenido: 't3000' } },
   insumos: { hoja: 'Insumos', campos: { nombre: 't60', unidad: 't20', stock: 'z', minimo: 'n' } },
   zonas: { hoja: 'Zonas', campos: { nombre: 't60', costo: 'n', minimo: 'n' } },
-  clientes: { hoja: 'Clientes', empleado: true, campos: { nombre: 't80', telefono: 't30', direccion: 't120', nota: 't200' } }
+  clientes: { hoja: 'Clientes', empleado: true, campos: { nombre: 't80', telefono: 't30', direccion: 't200', nota: 't200' } }
 };
 var CONFIG_CAMPOS = { nombre: 60, color: 7, logo: 50, whatsapp: 20, direccion: 120, instagram: 60, aviso: 200, horarios: 600, pedidosWeb: 2,
   retiro: 2, conEnvio: 2, medios: 80, alias: 80, demora: 40, agotarSinStock: 2, anchoTicket: 2, comandaAuto: 2, pieTicket: 120, estilo: 10, usarColor: 2, teleSegundos: 3, teleTexto: 100 };
@@ -350,7 +350,7 @@ function leer_(p, s) {
   var saldos = {};
   tabla_(ss, 'Movimientos').forEach(function (m) { saldos[m.clienteId] = redondo_((saldos[m.clienteId] || 0) + (m.tipo === 'fiado' ? m.monto : -m.monto)); });
   var r = {
-    servidor: 4, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
+    servidor: 5, version: v, rol: s.rol, usuario: s.nombre, config: config_(ss),
     categorias: porOrden_(tabla_(ss, 'Categorias')), platos: porOrden_(tabla_(ss, 'Platos')), insumos: tabla_(ss, 'Insumos'), presentaciones: tabla_(ss, 'Presentaciones'), zonas: tabla_(ss, 'Zonas'),
     clientes: tabla_(ss, 'Clientes').map(function (x) { x.saldo = saldos[x.id] || 0; return x; }),
     pedidos: pedidos.filter(function (x) { return x.fecha >= limite || (x.estado !== 'entregado' && x.estado !== 'cancelado') || (!x.pagado && x.estado !== 'cancelado'); }).map(paraPantalla_)
@@ -677,7 +677,7 @@ function pedirWeb_(p) {
   }
   if (p.subtotalVisto !== undefined && Math.abs(numero_(p.subtotalVisto) - sub) > 1) throw error_('Cambiaron los precios. Actualizá la página para ver el total nuevo.');
   if (tipo === 'envio') {
-    zona = buscar_(ss, 'Zonas', p.zona); direccion = texto_(p.direccion, 160);
+    zona = buscar_(ss, 'Zonas', p.zona); direccion = texto_(p.direccion, 200);
     if (!zona) throw error_('Elegí tu zona de envío.');
     if (direccion.length < 4) throw error_('Falta la dirección.');
     if (zona.minimo && sub < zona.minimo) throw error_('El pedido mínimo para ' + zona.nombre + ' es $' + zona.minimo + '.');
@@ -702,7 +702,7 @@ function datosPedido_(ss, p, o, platos, anteriores) {
   o.tipo = tipo; o.items = JSON.stringify(items); o.detalle = detalle_(items); o.subtotal = sub;
   if (!mismaZona) { o.zona = zona ? zona.nombre : ''; o.envio = zona ? zona.costo : 0; }
   o.descuento = Math.min(sub, Math.max(0, redondo_(numero_(p.descuento)))); o.total = redondo_(sub + o.envio - o.descuento);
-  o.cliente = texto_(p.cliente, 80); o.telefono = texto_(p.telefono, 30); o.direccion = tipo === 'envio' ? texto_(p.direccion, 160) : ''; o.nota = texto_(p.nota, 200);
+  o.cliente = texto_(p.cliente, 80); o.telefono = texto_(p.telefono, 30); o.direccion = tipo === 'envio' ? texto_(p.direccion, 200) : ''; o.nota = texto_(p.nota, 200);
   o.clienteId = p.clienteId && buscar_(ss, 'Clientes', p.clienteId) ? p.clienteId : '';
 }
 function pedidoCrear_(p, s) {
